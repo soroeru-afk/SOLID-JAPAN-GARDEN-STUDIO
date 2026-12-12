@@ -24,6 +24,12 @@ import {
 import { getGardenGeometries, getNamakoWallGeometries, WallEndStyle } from './gardenModels';
 import { JapaneseGardenBgmEngine } from './japaneseBgm';
 import { BUILTIN_DEFAULT_GARDEN_DATA } from './defaultGarden';
+import {
+  usePwaStatus,
+  PwaInstallButton,
+  PwaOfflineBadge,
+  PwaIosInstallModal,
+} from './pwaSupport';
 
 // === 型定義 ===
 type ObjType =
@@ -2823,6 +2829,22 @@ export default function App() {
   const [bgmVolume, setBgmVolume] = useState<number>(0.55);
   const [customBgm, setCustomBgm] = useState<{ name: string; url: string } | null>(null);
 
+  const {
+    isOnline,
+    isStandalone,
+    canInstall,
+    iosGuideOpen,
+    setIosGuideOpen,
+    triggerInstall,
+  } = usePwaStatus();
+
+  const handlePwaInstallClick = useCallback(async () => {
+    const result = await triggerInstall();
+    if (result === 'accepted') {
+      setDataMessage({ type: 'success', text: 'アプリをインストールしました' });
+    }
+  }, [triggerInstall]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bgmFileInputRef = useRef<HTMLInputElement>(null);
   const bgmEngineRef = useRef<JapaneseGardenBgmEngine | null>(null);
@@ -4196,6 +4218,11 @@ export default function App() {
               <button onClick={() => fileInputRef.current?.click()} className={moduleBtn(false)} title="JSONファイルから状態を復元">
                 <Upload size={12} /> 読込
               </button>
+              <PwaInstallButton
+                canInstall={canInstall}
+                onClick={handlePwaInstallClick}
+                className={moduleBtn(false)}
+              />
               <input
                 ref={fileInputRef}
                 type="file"
@@ -7207,6 +7234,12 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <PwaOfflineBadge isOnline={isOnline} />
+      <PwaIosInstallModal
+        open={iosGuideOpen && !isStandalone}
+        onClose={() => setIosGuideOpen(false)}
+      />
     </div>
   );
 }
