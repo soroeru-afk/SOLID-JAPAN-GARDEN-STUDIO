@@ -10,6 +10,8 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+const INITIAL_WINDOW_SIZED_KEY = 'solid-japan-garden-studio:pwa-initial-sized-v1';
+
 function checkIsStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   const nav = window.navigator as Navigator & { standalone?: boolean };
@@ -18,6 +20,42 @@ function checkIsStandalone(): boolean {
     window.matchMedia('(display-mode: window-controls-overlay)').matches ||
     nav.standalone === true
   );
+}
+
+function applyInitialStandaloneWindowSize(): void {
+  if (typeof window === 'undefined' || !checkIsStandalone()) return;
+
+  const isFinePointer = window.matchMedia('(pointer: fine)').matches;
+  const screenObj = window.screen as Screen & { availLeft?: number; availTop?: number };
+  const availW = screenObj.availWidth || window.innerWidth;
+  const availH = screenObj.availHeight || window.innerHeight;
+  if (!isFinePointer || availW < 1024) return;
+
+  try {
+    if (window.localStorage.getItem(INITIAL_WINDOW_SIZED_KEY) === '1') return;
+    window.localStorage.setItem(INITIAL_WINDOW_SIZED_KEY, '1');
+  } catch {
+    // localStorage unavailable: still attempt resize once on mount
+  }
+
+  const targetW = Math.min(availW, Math.min(1760, Math.max(1280, Math.round(availW * 0.92))));
+  const targetH = Math.min(availH, Math.min(1000, Math.max(740, Math.round(availH * 0.92))));
+
+  // If the user already maximized or enlarged the window beyond target, preserve it
+  if (window.outerWidth >= targetW - 40 && window.outerHeight >= targetH - 40) return;
+
+  const availLeft = screenObj.availLeft ?? 0;
+  const availTop = screenObj.availTop ?? 0;
+  const left = Math.max(availLeft, Math.round(availLeft + (availW - targetW) / 2));
+  const top = Math.max(availTop, Math.round(availTop + (availH - targetH) / 2));
+
+  try {
+    window.moveTo(left, top);
+    window.resizeTo(targetW, targetH);
+    window.moveTo(left, top);
+  } catch {
+    // Ignore if blocked by browser policy
+  }
 }
 
 function checkIsIosDevice(): boolean {
@@ -39,6 +77,8 @@ export function usePwaStatus() {
   const [isIos] = useState<boolean>(() => checkIsIosDevice());
 
   useEffect(() => {
+    applyInitialStandaloneWindowSize();
+
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
 
@@ -51,11 +91,16 @@ export function usePwaStatus() {
       setDeferredPrompt(null);
       setIsStandalone(true);
       setIosGuideOpen(false);
+      window.setTimeout(() => applyInitialStandaloneWindowSize(), 120);
     };
 
     const standaloneMq = window.matchMedia('(display-mode: standalone)');
     const handleDisplayModeChange = () => {
-      setIsStandalone(checkIsStandalone());
+      const standalone = checkIsStandalone();
+      setIsStandalone(standalone);
+      if (standalone) {
+        window.setTimeout(() => applyInitialStandaloneWindowSize(), 80);
+      }
     };
 
     window.addEventListener('online', handleOnline);
