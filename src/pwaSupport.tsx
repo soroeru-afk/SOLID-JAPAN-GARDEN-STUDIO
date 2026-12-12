@@ -22,7 +22,7 @@ function checkIsStandalone(): boolean {
   );
 }
 
-function applyInitialStandaloneWindowSize(): void {
+function applyInitialStandaloneWindowSize(force = false): void {
   if (typeof window === 'undefined' || !checkIsStandalone()) return;
 
   const isFinePointer = window.matchMedia('(pointer: fine)').matches;
@@ -31,31 +31,46 @@ function applyInitialStandaloneWindowSize(): void {
   const availH = screenObj.availHeight || window.innerHeight;
   if (!isFinePointer || availW < 1024) return;
 
-  try {
-    if (window.localStorage.getItem(INITIAL_WINDOW_SIZED_KEY) === '1') return;
-    window.localStorage.setItem(INITIAL_WINDOW_SIZED_KEY, '1');
-  } catch {
-    // localStorage unavailable: still attempt resize once on mount
+  if (!force) {
+    try {
+      if (window.localStorage.getItem(INITIAL_WINDOW_SIZED_KEY) === '1') return;
+    } catch {
+      // ignore
+    }
   }
 
   const targetW = Math.min(availW, Math.min(1760, Math.max(1280, Math.round(availW * 0.92))));
   const targetH = Math.min(availH, Math.min(1000, Math.max(740, Math.round(availH * 0.92))));
-
-  // If the user already maximized or enlarged the window beyond target, preserve it
-  if (window.outerWidth >= targetW - 40 && window.outerHeight >= targetH - 40) return;
 
   const availLeft = screenObj.availLeft ?? 0;
   const availTop = screenObj.availTop ?? 0;
   const left = Math.max(availLeft, Math.round(availLeft + (availW - targetW) / 2));
   const top = Math.max(availTop, Math.round(availTop + (availH - targetH) / 2));
 
-  try {
-    window.moveTo(left, top);
-    window.resizeTo(targetW, targetH);
-    window.moveTo(left, top);
-  } catch {
-    // Ignore if blocked by browser policy
-  }
+  const performResize = () => {
+    if (!checkIsStandalone()) return;
+    // Preserve if user already maximized or made window larger than target
+    if (!force && window.outerWidth >= targetW - 40 && window.outerHeight >= targetH - 40) return;
+    try {
+      window.moveTo(left, top);
+      window.resizeTo(targetW, targetH);
+      window.moveTo(left, top);
+    } catch {
+      // Ignore if blocked by browser policy
+    }
+  };
+
+  // Run immediately and retry briefly to avoid Chromium cold-start/reparent bounds race
+  performResize();
+  window.setTimeout(performResize, 150);
+  window.setTimeout(() => {
+    performResize();
+    try {
+      window.localStorage.setItem(INITIAL_WINDOW_SIZED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }, 450);
 }
 
 function checkIsIosDevice(): boolean {
@@ -91,7 +106,13 @@ export function usePwaStatus() {
       setDeferredPrompt(null);
       setIsStandalone(true);
       setIosGuideOpen(false);
-      window.setTimeout(() => applyInitialStandaloneWindowSize(), 120);
+      try {
+        window.localStorage.removeItem(INITIAL_WINDOW_SIZED_KEY);
+      } catch {
+        // ignore
+      }
+      // Force optimal initial dimensions on every fresh install event
+      window.setTimeout(() => applyInitialStandaloneWindowSize(true), 120);
     };
 
     const standaloneMq = window.matchMedia('(display-mode: standalone)');
@@ -99,7 +120,7 @@ export function usePwaStatus() {
       const standalone = checkIsStandalone();
       setIsStandalone(standalone);
       if (standalone) {
-        window.setTimeout(() => applyInitialStandaloneWindowSize(), 80);
+        window.setTimeout(() => applyInitialStandaloneWindowSize(true), 120);
       }
     };
 
