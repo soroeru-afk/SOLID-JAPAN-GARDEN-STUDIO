@@ -1,0 +1,7212 @@
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useReducer, useCallback } from 'react';
+import * as THREE from 'three';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, Sky, ContactShadows, Clouds, Cloud, Stars } from '@react-three/drei';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  TreePine, TreeDeciduous, Hexagon, Circle, Smile, Waves, Mountain,
+  Trash2, Layers, Lamp, Copy, Camera, PanelLeft, PanelRight, Box,
+  Sun, Sunset, Moon, Download, Upload, Undo2, Redo2, MousePointer2,
+  Map as MapIcon, Eye, Magnet, Grid3x3, Home, Droplets, Columns3,
+  Sprout, ChevronDown, ChevronRight, Paintbrush, Eraser, RotateCcw,
+  LayoutGrid, Landmark, Repeat, Building2, User, Swords, Crown, Flower2,
+  AppWindow, X, Minus, Plus, GripHorizontal, Shield,
+  Lock, Unlock, Scan, ArrowUpDown,
+  Play, Pause, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
+  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle
+} from 'lucide-react';
+import {
+  getGardenMaterials,
+  getGroundMaterials,
+  GROUND_TEXTURE_LABELS,
+  GroundTextureKind,
+} from './gardenTextures';
+import { getGardenGeometries, getNamakoWallGeometries, WallEndStyle } from './gardenModels';
+import { JapaneseGardenBgmEngine } from './japaneseBgm';
+import { BUILTIN_DEFAULT_GARDEN_DATA } from './defaultGarden';
+
+// === 型定義 ===
+type ObjType =
+  | 'tree'
+  | 'coneTree'
+  | 'hill'
+  | 'stone'
+  | 'faceStone'
+  | 'pond'
+  | 'river'
+  | 'lantern'
+  | 'bridge'
+  | 'karesansui'
+  | 'azumaya'
+  | 'shishiodoshi'
+  | 'bambooFence'
+  | 'bambooGrove'
+  | 'ishidatami'
+  | 'namakoWall'
+  | 'bukeYashiki'
+  | 'samuraiHat'
+  | 'samuraiChonmage'
+  | 'daimyo'
+  | 'princess'
+  | 'horse';
+
+type ViewMode = 'top' | '3d' | 'street';
+type StudioMode = 'edit' | 'showcase';
+type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
+type FollowAngle = 'back' | 'sideLeft' | 'sideRight' | 'front';
+type BgmSource = 'builtin' | 'custom';
+type MotionKind = 'none' | 'patrol' | 'route';
+type RouteLoopMode = 'pingpong' | 'loop';
+
+interface ObjectMotionConfig {
+  kind: MotionKind;
+  speed: number;
+  zoneHalfW: number;
+  zoneHalfD: number;
+  waypoints: [number, number][];
+  routeMode: RouteLoopMode;
+}
+
+interface DroneConfig {
+  orbitHeight: number;
+  orbitRadius: number;
+  orbitSpeed: number;
+  lowHeight: number;
+  lowSpeed: number;
+  followActorId: string | null;
+  followDistance: number;
+  followHeight: number;
+  followAngle: FollowAngle;
+}
+
+const DEFAULT_DRONE_CONFIG: DroneConfig = {
+  orbitHeight: 5.8,
+  orbitRadius: 14.5,
+  orbitSpeed: 0.65,
+  lowHeight: 2.1,
+  lowSpeed: 0.6,
+  followActorId: null,
+  followDistance: 4.8,
+  followHeight: 2.2,
+  followAngle: 'back',
+};
+
+const FOLLOW_ANGLE_LABELS: Record<FollowAngle, string> = {
+  back: '後ろ',
+  sideLeft: '左横',
+  sideRight: '右横',
+  front: '正面',
+};
+
+const SHOWCASE_CAMERA_LABELS: Record<ShowcaseCameraMode, string> = {
+  fixed: '固定・自由操作',
+  orbitDrone: '中心周回ドローン',
+  lowDrone: '地上目線ツアー',
+  followActor: 'キャラ追従カメラ',
+};
+
+const ITEM_NAMES: Record<ObjType, string> = {
+  tree: '丸い木',
+  coneTree: 'とんがり木',
+  hill: '丘（山）',
+  stone: '石',
+  faceStone: '石頭',
+  pond: '池',
+  river: '川',
+  lantern: '石灯籠',
+  bridge: '太鼓橋',
+  karesansui: '枯山水',
+  azumaya: '東屋',
+  shishiodoshi: '鹿威し',
+  bambooFence: '竹垣',
+  bambooGrove: '竹藪',
+  ishidatami: '石畳',
+  namakoWall: '海鼠壁',
+  bukeYashiki: '武家屋敷',
+  samuraiHat: '菅笠武士',
+  samuraiChonmage: '丁髷武士',
+  daimyo: '大名',
+  princess: 'お姫様',
+  horse: '馬',
+};
+
+const VIEW_LABELS: Record<ViewMode, string> = {
+  top: '真上マップ',
+  '3d': '3D立体',
+  street: '地上目線',
+};
+
+interface GardenObject {
+  id: string;
+  type: ObjType;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: number;
+  heightScale?: number;
+  length?: number;
+  locked?: boolean;
+  motion?: ObjectMotionConfig;
+}
+
+const ACTOR_TYPES = new Set<ObjType>([
+  'samuraiHat',
+  'samuraiChonmage',
+  'daimyo',
+  'princess',
+  'horse',
+]);
+
+const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
+  'hill',
+  'stone',
+  'faceStone',
+  'pond',
+  'river',
+  'bridge',
+  'karesansui',
+  'azumaya',
+  'ishidatami',
+  'namakoWall',
+  'bukeYashiki',
+]);
+
+const AUTO_CLIMB_TYPES = new Set<ObjType>([
+  'samuraiHat',
+  'samuraiChonmage',
+  'daimyo',
+  'princess',
+  'horse',
+  'lantern',
+  'stone',
+  'faceStone',
+  'shishiodoshi',
+  'tree',
+  'coneTree',
+  'bambooGrove',
+]);
+
+const EMPTY_ID_SET = new Set<string>();
+const _camGoalPos = new THREE.Vector3();
+const _camGoalLook = new THREE.Vector3();
+
+function getDefaultMotionForType(type: ObjType, kind: MotionKind = 'none'): ObjectMotionConfig {
+  const isHorse = type === 'horse';
+  return {
+    kind,
+    speed: isHorse ? 2.4 : 1.15,
+    zoneHalfW: isHorse ? 5.5 : 3.5,
+    zoneHalfD: isHorse ? 5.5 : 3.5,
+    waypoints: [],
+    routeMode: 'pingpong',
+  };
+}
+
+function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig | undefined {
+  if (!ACTOR_TYPES.has(type) || !raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const kind: MotionKind =
+    obj.kind === 'patrol' || obj.kind === 'route' || obj.kind === 'none' ? obj.kind : 'none';
+  const speed =
+    typeof obj.speed === 'number' && Number.isFinite(obj.speed)
+      ? Math.max(0.3, Math.min(4.5, obj.speed))
+      : type === 'horse'
+        ? 2.4
+        : 1.15;
+  const zoneHalfW =
+    typeof obj.zoneHalfW === 'number' && Number.isFinite(obj.zoneHalfW)
+      ? Math.max(1.0, Math.min(16.0, obj.zoneHalfW))
+      : type === 'horse'
+        ? 5.5
+        : 3.5;
+  const zoneHalfD =
+    typeof obj.zoneHalfD === 'number' && Number.isFinite(obj.zoneHalfD)
+      ? Math.max(1.0, Math.min(16.0, obj.zoneHalfD))
+      : type === 'horse'
+        ? 5.5
+        : 3.5;
+  const routeMode: RouteLoopMode = obj.routeMode === 'loop' ? 'loop' : 'pingpong';
+  const waypoints: [number, number][] = Array.isArray(obj.waypoints)
+    ? obj.waypoints
+        .filter(
+          (wp): wp is [number, number] =>
+            Array.isArray(wp) &&
+            wp.length === 2 &&
+            typeof wp[0] === 'number' &&
+            Number.isFinite(wp[0]) &&
+            typeof wp[1] === 'number' &&
+            Number.isFinite(wp[1])
+        )
+        .slice(0, 24)
+        .map(([wx, wz]) => [Math.max(-19, Math.min(19, wx)), Math.max(-19, Math.min(19, wz))])
+    : [];
+
+  return { kind, speed, zoneHalfW, zoneHalfD, waypoints, routeMode };
+}
+
+function getObstacleRadius(type: ObjType, scale: number): number {
+  switch (type) {
+    case 'bukeYashiki':
+      return 3.1 * scale;
+    case 'azumaya':
+      return 2.0 * scale;
+    case 'karesansui':
+      return 2.3 * scale;
+    case 'pond':
+      return 1.9 * scale;
+    case 'stone':
+    case 'faceStone':
+      return 0.9 * scale;
+    case 'lantern':
+    case 'shishiodoshi':
+      return 0.7 * scale;
+    case 'tree':
+    case 'coneTree':
+    case 'bambooGrove':
+      return 0.85 * scale;
+    case 'bambooFence':
+      return 1.3 * scale;
+    default:
+      return 0;
+  }
+}
+
+function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], selfId: string): boolean {
+  if (Math.abs(x) > 19.0 || Math.abs(z) > 19.0) return false;
+  for (const o of objects) {
+    if (o.id === selfId) continue;
+    const s = o.scale || 1.0;
+    if (o.type === 'namakoWall') {
+      const len = Math.max(2.0, Math.min(24.0, o.length ?? 2.4)) * s;
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < len * 0.5 + 0.55 && perp < 0.85 * s + 0.5) {
+        return false;
+      }
+      continue;
+    }
+    const r = getObstacleRadius(o.type, s);
+    if (r <= 0) continue;
+    const dx = x - o.position[0];
+    const dz = z - o.position[2];
+    if (dx * dx + dz * dz < (r + 0.42) * (r + 0.42)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function wrapAngleRad(a: number): number {
+  let res = a % (Math.PI * 2);
+  if (res > Math.PI) res -= Math.PI * 2;
+  if (res < -Math.PI) res += Math.PI * 2;
+  return res;
+}
+
+interface GroundConfig {
+  texture: GroundTextureKind;
+  color: string;
+  brightness: number;
+}
+
+type GroundTile = GroundConfig;
+type BrushSize = 1 | 3 | 5;
+type BrushTool = 'paint' | 'erase';
+type SidebarTab = 'objects' | 'ground';
+
+const GROUND_KINDS: GroundTextureKind[] = ['grass', 'moss', 'soil', 'gravel', 'sand', 'stone'];
+
+const DEFAULT_GROUND_CONFIG: GroundConfig = {
+  texture: 'grass',
+  color: '#648524',
+  brightness: 1.0,
+};
+
+const DEFAULT_BRUSH_CONFIG: GroundConfig = {
+  texture: 'soil',
+  color: '#6e5038',
+  brightness: 0.95,
+};
+
+const GROUND_COLOR_SWATCHES: { label: string; color: string }[] = [
+  { label: '標準芝', color: '#648524' },
+  { label: '濃い緑', color: '#3b5922' },
+  { label: '深緑苔', color: '#27401a' },
+  { label: '枯れ草', color: '#7e7139' },
+  { label: '赤土', color: '#785538' },
+  { label: '黒土', color: '#453629' },
+  { label: '砂利灰', color: '#848886' },
+  { label: '白砂', color: '#d8d4c8' },
+];
+
+const DEFAULT_BACKDROP_TONE = 92;
+
+const BACKDROP_PRESETS: { label: string; tone: number }[] = [
+  { label: '黒', tone: 0 },
+  { label: '濃灰', tone: 25 },
+  { label: '灰', tone: 50 },
+  { label: '明灰', tone: 75 },
+  { label: '白', tone: 100 },
+];
+
+function monotoneToneToHex(tone: number): string {
+  const clamped = Math.max(0, Math.min(100, tone));
+  const v = Math.round(10 + (clamped / 100) * 238);
+  const hex = v.toString(16).padStart(2, '0');
+  return `#${hex}${hex}${hex}`;
+}
+
+interface SceneSnapshot {
+  objects: GardenObject[];
+  groundConfig: GroundConfig;
+  groundTiles: Record<string, GroundTile>;
+}
+
+// === Undo / Redo 履歴管理 ===
+interface HistoryState {
+  past: SceneSnapshot[];
+  present: SceneSnapshot;
+  future: SceneSnapshot[];
+}
+
+type HistoryAction =
+  | { type: 'COMMIT'; next: SceneSnapshot }
+  | { type: 'TRANSIENT'; next: SceneSnapshot }
+  | { type: 'COMMIT_SNAPSHOT'; snapshot: SceneSnapshot }
+  | { type: 'UNDO' }
+  | { type: 'REDO' };
+
+const MAX_HISTORY = 80;
+
+function historyReducer(state: HistoryState, action: HistoryAction): HistoryState {
+  switch (action.type) {
+    case 'COMMIT': {
+      if (action.next === state.present) return state;
+      const nextPast = [...state.past, state.present].slice(-MAX_HISTORY);
+      return {
+        past: nextPast,
+        present: action.next,
+        future: [],
+      };
+    }
+    case 'TRANSIENT': {
+      return {
+        ...state,
+        present: action.next,
+      };
+    }
+    case 'COMMIT_SNAPSHOT': {
+      if (JSON.stringify(action.snapshot) === JSON.stringify(state.present)) {
+        return state;
+      }
+      const nextPast = [...state.past, action.snapshot].slice(-MAX_HISTORY);
+      return {
+        past: nextPast,
+        present: state.present,
+        future: [],
+      };
+    }
+    case 'UNDO': {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1];
+      const newPast = state.past.slice(0, -1);
+      return {
+        past: newPast,
+        present: previous,
+        future: [state.present, ...state.future].slice(0, MAX_HISTORY),
+      };
+    }
+    case 'REDO': {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      const newFuture = state.future.slice(1);
+      return {
+        past: [...state.past, state.present].slice(-MAX_HISTORY),
+        present: next,
+        future: newFuture,
+      };
+    }
+    default:
+      return state;
+  }
+}
+
+// === カメラコントローラ（Google Earth / Maps 風プリセット遷移） ===
+const CAMERA_PRESETS: Record<ViewMode, { pos: [number, number, number]; target: [number, number, number] }> = {
+  top: { pos: [0, 52, 0.01], target: [0, 0, 0] },
+  '3d': { pos: [0, 14, 19], target: [0, 0, 0] },
+  street: { pos: [0, 2.3, 12.5], target: [0, 1.3, 0] },
+};
+
+function CameraController({
+  viewMode,
+  presetTrigger,
+  draggingId,
+  holdingObject,
+  groundPaintActive,
+  boxSelectMode,
+  studioMode,
+  showcaseCameraMode,
+  droneConfig,
+  actorGroupRefs,
+  followTargetId,
+}: {
+  viewMode: ViewMode;
+  presetTrigger: number;
+  draggingId: string | null;
+  holdingObject: boolean;
+  groundPaintActive: boolean;
+  boxSelectMode: boolean;
+  studioMode: StudioMode;
+  showcaseCameraMode: ShowcaseCameraMode;
+  droneConfig: DroneConfig;
+  actorGroupRefs: React.MutableRefObject<Map<string, THREE.Group>>;
+  followTargetId: string | null;
+}) {
+  const { camera } = useThree();
+  const controlsRef = useRef<any>(null);
+  const droneTimeRef = useRef<number>(0);
+  const transitionRef = useRef<{
+    active: boolean;
+    targetPos: THREE.Vector3;
+    targetLookAt: THREE.Vector3;
+  }>({
+    active: false,
+    targetPos: new THREE.Vector3(0, 14, 19),
+    targetLookAt: new THREE.Vector3(0, 0, 0),
+  });
+
+  useEffect(() => {
+    const preset = CAMERA_PRESETS[viewMode];
+    transitionRef.current.targetPos.set(...preset.pos);
+    transitionRef.current.targetLookAt.set(...preset.target);
+    transitionRef.current.active = true;
+  }, [viewMode, presetTrigger]);
+
+  useFrame((_, delta) => {
+    const ctrl = controlsRef.current;
+    if (!ctrl) return;
+    const dt = Math.min(delta, 0.05);
+
+    if (studioMode === 'showcase' && showcaseCameraMode !== 'fixed') {
+      transitionRef.current.active = false;
+      let lambda = 3.2;
+
+      if (showcaseCameraMode === 'orbitDrone') {
+        droneTimeRef.current += dt * 0.24 * droneConfig.orbitSpeed;
+        const a = droneTimeRef.current;
+        _camGoalPos.set(
+          Math.cos(a) * droneConfig.orbitRadius,
+          droneConfig.orbitHeight + Math.sin(a * 1.5) * 0.35,
+          Math.sin(a) * droneConfig.orbitRadius
+        );
+        _camGoalLook.set(0, 1.15, 0);
+      } else if (showcaseCameraMode === 'lowDrone') {
+        droneTimeRef.current += dt * 0.22 * droneConfig.lowSpeed;
+        const t = droneTimeRef.current;
+        _camGoalPos.set(
+          Math.sin(t) * 11.2,
+          droneConfig.lowHeight + Math.sin(t * 1.6) * 0.38,
+          Math.cos(t * 0.72) * 10.6
+        );
+        _camGoalLook.set(
+          Math.sin(t + 0.55) * 4.2,
+          1.2,
+          Math.cos((t + 0.55) * 0.72) * 3.8
+        );
+      } else if (showcaseCameraMode === 'followActor') {
+        const targetGroup = followTargetId ? actorGroupRefs.current.get(followTargetId) : undefined;
+        if (targetGroup) {
+          const ax = targetGroup.position.x;
+          const ay = targetGroup.position.y;
+          const az = targetGroup.position.z;
+          const yaw = targetGroup.rotation.y;
+          const dist = droneConfig.followDistance;
+          const sinY = Math.sin(yaw);
+          const cosY = Math.cos(yaw);
+          let offX = -sinY * dist;
+          let offZ = -cosY * dist;
+          if (droneConfig.followAngle === 'front') {
+            offX = sinY * dist;
+            offZ = cosY * dist;
+          } else if (droneConfig.followAngle === 'sideLeft') {
+            offX = cosY * dist;
+            offZ = -sinY * dist;
+          } else if (droneConfig.followAngle === 'sideRight') {
+            offX = -cosY * dist;
+            offZ = sinY * dist;
+          }
+          const bx = ax + offX;
+          const bz = az + offZ;
+          _camGoalPos.set(
+            Math.max(-23, Math.min(23, bx)),
+            Math.max(1.0, ay + droneConfig.followHeight),
+            Math.max(-23, Math.min(23, bz))
+          );
+          _camGoalLook.set(ax, ay + 1.05, az);
+          lambda = 4.2;
+        } else {
+          droneTimeRef.current += dt * 0.2;
+          const a = droneTimeRef.current;
+          _camGoalPos.set(Math.cos(a) * 12, 3.8, Math.sin(a) * 12);
+          _camGoalLook.set(0, 1.0, 0);
+        }
+      }
+
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoalPos.x, lambda, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoalPos.y, lambda, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoalPos.z, lambda, dt);
+
+      ctrl.target.x = THREE.MathUtils.damp(ctrl.target.x, _camGoalLook.x, lambda + 0.8, dt);
+      ctrl.target.y = THREE.MathUtils.damp(ctrl.target.y, _camGoalLook.y, lambda + 0.8, dt);
+      ctrl.target.z = THREE.MathUtils.damp(ctrl.target.z, _camGoalLook.z, lambda + 0.8, dt);
+
+      ctrl.update();
+      return;
+    }
+
+    const tr = transitionRef.current;
+    if (!tr.active) return;
+
+    const lambda = 7.5;
+
+    camera.position.x = THREE.MathUtils.damp(camera.position.x, tr.targetPos.x, lambda, dt);
+    camera.position.y = THREE.MathUtils.damp(camera.position.y, tr.targetPos.y, lambda, dt);
+    camera.position.z = THREE.MathUtils.damp(camera.position.z, tr.targetPos.z, lambda, dt);
+
+    ctrl.target.x = THREE.MathUtils.damp(ctrl.target.x, tr.targetLookAt.x, lambda, dt);
+    ctrl.target.y = THREE.MathUtils.damp(ctrl.target.y, tr.targetLookAt.y, lambda, dt);
+    ctrl.target.z = THREE.MathUtils.damp(ctrl.target.z, tr.targetLookAt.z, lambda, dt);
+
+    ctrl.update();
+
+    if (
+      camera.position.distanceTo(tr.targetPos) < 0.06 &&
+      ctrl.target.distanceTo(tr.targetLookAt) < 0.06
+    ) {
+      camera.position.copy(tr.targetPos);
+      ctrl.target.copy(tr.targetLookAt);
+      ctrl.update();
+      tr.active = false;
+    }
+  });
+
+  const mouseButtons = useMemo(() => {
+    if (studioMode === 'edit' && (groundPaintActive || boxSelectMode)) {
+      return {
+        LEFT: undefined,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: viewMode === 'top' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+      };
+    }
+    return viewMode === 'top' && studioMode === 'edit'
+      ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  }, [viewMode, groundPaintActive, boxSelectMode, studioMode]);
+
+  const controlsEnabled =
+    studioMode === 'edit' ? !draggingId && !holdingObject : showcaseCameraMode === 'fixed';
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      enabled={controlsEnabled}
+      makeDefault
+      enableDamping
+      dampingFactor={0.08}
+      screenSpacePanning={viewMode === 'top' && studioMode === 'edit'}
+      mouseButtons={mouseButtons}
+      minPolarAngle={0.005}
+      maxPolarAngle={viewMode === 'top' && studioMode === 'edit' ? Math.PI / 5 : Math.PI / 2 - 0.04}
+      maxDistance={80}
+      minDistance={2}
+      onStart={() => {
+        transitionRef.current.active = false;
+      }}
+    />
+  );
+}
+
+// === レイキャスト段差高さ検出＆カメラ参照ブリッジ ===
+function SceneBridge({
+  sceneObjectsGroupRef,
+  detectHeightRef,
+  cameraRef,
+}: {
+  sceneObjectsGroupRef: React.RefObject<THREE.Group | null>;
+  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>) => number>;
+  cameraRef: React.MutableRefObject<THREE.Camera | null>;
+}) {
+  const { camera } = useThree();
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const originVec = useMemo(() => new THREE.Vector3(), []);
+  const downVec = useMemo(() => new THREE.Vector3(0, -1, 0), []);
+
+  useEffect(() => {
+    cameraRef.current = camera;
+  }, [camera, cameraRef]);
+
+  useEffect(() => {
+    detectHeightRef.current = (x: number, z: number, excludeIds: Set<string>) => {
+      const root = sceneObjectsGroupRef.current;
+      if (!root) return 0;
+
+      root.updateMatrixWorld(true);
+      originVec.set(x, 30, z);
+      raycaster.set(originVec, downVec);
+
+      const rawHits = raycaster.intersectObjects(root.children, true);
+      const validHits: { y: number; type: ObjType }[] = [];
+
+      for (const hit of rawHits) {
+        const mesh = hit.object as THREE.Mesh;
+        const mat = mesh.material;
+        if (mat && !Array.isArray(mat) && 'wireframe' in mat && (mat as THREE.MeshBasicMaterial).wireframe) {
+          continue;
+        }
+        if (hit.point.y < 0.01 || hit.point.y > 8.0) continue;
+
+        let cur: THREE.Object3D | null = hit.object;
+        let gardenId: string | undefined;
+        let gardenType: ObjType | undefined;
+        while (cur && cur !== root) {
+          if (cur.userData && typeof cur.userData.gardenId === 'string') {
+            gardenId = cur.userData.gardenId;
+            gardenType = cur.userData.gardenType as ObjType | undefined;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!gardenId || !gardenType) continue;
+        if (excludeIds.has(gardenId)) continue;
+        if (!SUPPORT_SURFACE_TYPES.has(gardenType)) continue;
+
+        validHits.push({ y: hit.point.y, type: gardenType });
+      }
+
+      if (validHits.length === 0) return 0;
+
+      const topHit = validHits[0];
+
+      // 東屋・武家屋敷の屋根が上にある場合、下の縁側・床板(0.02〜1.75m)を優先して乗せる
+      if ((topHit.type === 'azumaya' || topHit.type === 'bukeYashiki') && topHit.y > 1.75) {
+        const deckHit = validHits.find((h) => h.y >= 0.02 && h.y <= 1.75);
+        if (deckHit) {
+          return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
+        }
+      }
+
+      // 太鼓橋の高欄(手すり)の上より木製踏板(0.15〜0.78m)を優先して乗せる
+      if (topHit.type === 'bridge' && topHit.y > 0.78) {
+        const plankHit = validHits.find((h) => h.type === 'bridge' && h.y >= 0.15 && h.y <= 0.78);
+        if (plankHit) {
+          return Math.round(Math.max(0, Math.min(8.0, plankHit.y)) * 100) / 100;
+        }
+      }
+
+      return Math.round(Math.max(0, Math.min(8.0, topHit.y)) * 100) / 100;
+    };
+  }, [sceneObjectsGroupRef, detectHeightRef, raycaster, originVec, downVec]);
+
+  return null;
+}
+
+// === 環境リフレクション＆水面アニメーション ===
+function SceneEnvironment({ timeOfDay }: { timeOfDay: 'day' | 'evening' | 'night' }) {
+  const { gl, scene } = useThree();
+  const mats = useMemo(() => getGardenMaterials(), []);
+
+  useEffect(() => {
+    const pmremGenerator = new THREE.PMREMGenerator(gl);
+    pmremGenerator.compileEquirectangularShader();
+    const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    pmremGenerator.dispose();
+
+    return () => {
+      if (scene.environment === envRT.texture) {
+        scene.environment = null;
+      }
+      envRT.dispose();
+    };
+  }, [gl, scene]);
+
+  useEffect(() => {
+    scene.environmentIntensity = timeOfDay === 'day' ? 0.55 : timeOfDay === 'evening' ? 0.38 : 0.18;
+  }, [scene, timeOfDay]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const shiftPond = dt * 0.035;
+    const shiftRiver = dt * 0.11;
+
+    mats.waterPondTex.map.offset.x += shiftPond;
+    mats.waterPondTex.map.offset.y += shiftPond * 0.6;
+    mats.waterPondTex.bumpMap.offset.copy(mats.waterPondTex.map.offset);
+    mats.waterPondTex.roughnessMap.offset.copy(mats.waterPondTex.map.offset);
+
+    mats.waterRiverTex.map.offset.y -= shiftRiver;
+    mats.waterRiverTex.bumpMap.offset.copy(mats.waterRiverTex.map.offset);
+    mats.waterRiverTex.roughnessMap.offset.copy(mats.waterRiverTex.map.offset);
+  });
+
+  return null;
+}
+
+// === 部分地面タイルレンダラ（InstancedMesh・質感ごとに1ドローコール） ===
+const MAX_GROUND_TILES = 1600;
+const _tileDummy = new THREE.Object3D();
+const _tileColor = new THREE.Color();
+const _tilePlaneGeo = (() => {
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+})();
+
+interface PlacedGroundTile {
+  gx: number;
+  gz: number;
+  tile: GroundTile;
+}
+
+function GroundKindInstances({
+  kind,
+  tiles,
+}: {
+  kind: GroundTextureKind;
+  tiles: PlacedGroundTile[];
+}) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const material = useMemo(() => getGroundMaterials()[kind].tileMaterial, [kind]);
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+
+    const count = Math.min(tiles.length, MAX_GROUND_TILES);
+    for (let i = 0; i < count; i++) {
+      const { gx, gz, tile } = tiles[i];
+      _tileDummy.position.set(gx + 0.5, -0.002, gz + 0.5);
+      _tileDummy.rotation.set(0, 0, 0);
+      _tileDummy.scale.set(1, 1, 1);
+      _tileDummy.updateMatrix();
+      mesh.setMatrixAt(i, _tileDummy.matrix);
+
+      _tileColor.set(tile.color).multiplyScalar(tile.brightness);
+      mesh.setColorAt(i, _tileColor);
+    }
+
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [tiles]);
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[_tilePlaneGeo, material, MAX_GROUND_TILES]}
+      receiveShadow
+      frustumCulled={false}
+    />
+  );
+}
+
+function PartialGroundTiles({ groundTiles }: { groundTiles: Record<string, GroundTile> }) {
+  const grouped = useMemo(() => {
+    const buckets: Record<GroundTextureKind, PlacedGroundTile[]> = {
+      grass: [],
+      moss: [],
+      soil: [],
+      gravel: [],
+      sand: [],
+      stone: [],
+    };
+    for (const [key, tile] of Object.entries(groundTiles)) {
+      const sep = key.indexOf(',');
+      if (sep === -1) continue;
+      const gx = Number(key.slice(0, sep));
+      const gz = Number(key.slice(sep + 1));
+      if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
+      if (gx < -20 || gx > 19 || gz < -20 || gz > 19) continue;
+      if (!buckets[tile.texture]) continue;
+      buckets[tile.texture].push({ gx, gz, tile });
+    }
+    return buckets;
+  }, [groundTiles]);
+
+  return (
+    <>
+      {GROUND_KINDS.map((kind) =>
+        grouped[kind].length > 0 ? (
+          <GroundKindInstances key={kind} kind={kind} tiles={grouped[kind]} />
+        ) : null
+      )}
+    </>
+  );
+}
+
+// === 部分地面ペイント用ブラシプレビュー ===
+function GroundBrushGhost({
+  cell,
+  brushSize,
+  brushTool,
+  brushConfig,
+}: {
+  cell: [number, number];
+  brushSize: BrushSize;
+  brushTool: BrushTool;
+  brushConfig: GroundConfig;
+}) {
+  const fillColor = useMemo(() => {
+    if (brushTool === 'erase') return '#dc2626';
+    return new THREE.Color(brushConfig.color).multiplyScalar(brushConfig.brightness).getStyle();
+  }, [brushTool, brushConfig]);
+
+  const borderColor = brushTool === 'erase' ? '#f87171' : '#fbbf24';
+
+  return (
+    <group position={[cell[0] + 0.5, 0.022, cell[1] + 0.5]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[brushSize, brushSize]} />
+        <meshBasicMaterial color={fillColor} transparent opacity={brushTool === 'erase' ? 0.28 : 0.42} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, 0.015, 0]}>
+        <boxGeometry args={[brushSize, 0.03, brushSize]} />
+        <meshBasicMaterial color={borderColor} wireframe transparent opacity={0.9} />
+      </mesh>
+    </group>
+  );
+}
+
+// === 配置ブラシ用ゴーストプレビュー ===
+function PlacementGhost({
+  type,
+  position,
+}: {
+  type: ObjType;
+  position: [number, number, number];
+}) {
+  const geos = useMemo(() => getGardenGeometries(), []);
+  const ghostMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#f59e0b',
+        transparent: true,
+        opacity: 0.42,
+        wireframe: false,
+        depthWrite: false,
+      }),
+    []
+  );
+  const wireMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#fbbf24',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.65,
+      }),
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      ghostMat.dispose();
+      wireMat.dispose();
+    };
+  }, [ghostMat, wireMat]);
+
+  const previewScale = type === 'hill' ? 1.5 : type === 'river' ? 1.2 : 1.0;
+
+  const renderMeshes = () => {
+    switch (type) {
+      case 'tree':
+        return (
+          <>
+            <mesh geometry={geos.tree.trunk} material={ghostMat} />
+            <mesh geometry={geos.tree.canopyMain} material={ghostMat} />
+            <mesh geometry={geos.tree.canopyHighlight} material={wireMat} />
+          </>
+        );
+      case 'coneTree':
+        return (
+          <>
+            <mesh geometry={geos.coneTree.trunk} material={ghostMat} />
+            <mesh geometry={geos.coneTree.foliageMain} material={ghostMat} />
+            <mesh geometry={geos.coneTree.foliageTip} material={wireMat} />
+          </>
+        );
+      case 'hill':
+        return (
+          <>
+            <mesh geometry={geos.hill.soilBase} material={ghostMat} />
+            <mesh geometry={geos.hill.grassTop} material={ghostMat} />
+            <mesh geometry={geos.hill.rockOutcrops} material={wireMat} />
+          </>
+        );
+      case 'stone':
+        return (
+          <>
+            <mesh geometry={geos.stone.main} material={ghostMat} />
+            <mesh geometry={geos.stone.moss} material={wireMat} />
+          </>
+        );
+      case 'faceStone':
+        return (
+          <>
+            <mesh geometry={geos.faceStone.body} material={ghostMat} />
+            <mesh geometry={geos.faceStone.light} material={wireMat} />
+          </>
+        );
+      case 'pond':
+        return (
+          <>
+            <mesh geometry={geos.pond.stoneRim} material={ghostMat} />
+            <mesh geometry={geos.pond.water} material={wireMat} />
+          </>
+        );
+      case 'river':
+        return (
+          <>
+            <mesh geometry={geos.river.stoneBank} material={ghostMat} />
+            <mesh geometry={geos.river.water} material={wireMat} />
+          </>
+        );
+      case 'lantern':
+        return (
+          <>
+            <mesh geometry={geos.lantern.stoneMain} material={ghostMat} />
+            <mesh geometry={geos.lantern.glowCore} material={wireMat} />
+          </>
+        );
+      case 'bridge':
+        return (
+          <>
+            <mesh geometry={geos.bridge.planks} material={ghostMat} />
+            <mesh geometry={geos.bridge.rails} material={wireMat} />
+          </>
+        );
+      case 'karesansui':
+        return (
+          <>
+            <mesh geometry={geos.karesansui.frame} material={ghostMat} />
+            <mesh geometry={geos.karesansui.sand} material={ghostMat} />
+            <mesh geometry={geos.karesansui.rocks} material={wireMat} />
+          </>
+        );
+      case 'azumaya':
+        return (
+          <>
+            <mesh geometry={geos.azumaya.woodDeck} material={ghostMat} />
+            <mesh geometry={geos.azumaya.pillars} material={ghostMat} />
+            <mesh geometry={geos.azumaya.roof} material={wireMat} />
+          </>
+        );
+      case 'shishiodoshi':
+        return (
+          <>
+            <mesh geometry={geos.shishiodoshi.stoneBasin} material={ghostMat} />
+            <mesh geometry={geos.shishiodoshi.bambooFrame} material={wireMat} />
+          </>
+        );
+      case 'bambooFence':
+        return (
+          <>
+            <mesh geometry={geos.bambooFence.slats} material={ghostMat} />
+            <mesh geometry={geos.bambooFence.postsAndRails} material={wireMat} />
+          </>
+        );
+      case 'bambooGrove':
+        return (
+          <>
+            <mesh geometry={geos.bambooGrove.stalks} material={ghostMat} />
+            <mesh geometry={geos.bambooGrove.leaves} material={wireMat} />
+          </>
+        );
+      case 'ishidatami':
+        return (
+          <>
+            <mesh geometry={geos.ishidatami.curb} material={ghostMat} />
+            <mesh geometry={geos.ishidatami.slabsMain} material={wireMat} />
+          </>
+        );
+      case 'namakoWall':
+        return (
+          <>
+            <mesh geometry={geos.namakoWall.namakoLower} material={ghostMat} />
+            <mesh geometry={geos.namakoWall.shikkuiUpper} material={ghostMat} />
+            <mesh geometry={geos.namakoWall.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'bukeYashiki':
+        return (
+          <>
+            <mesh geometry={geos.bukeYashiki.namakoBase} material={ghostMat} />
+            <mesh geometry={geos.bukeYashiki.shikkuiWall} material={ghostMat} />
+            <mesh geometry={geos.bukeYashiki.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'samuraiHat':
+        return (
+          <>
+            <mesh geometry={geos.samuraiHat.hakama} material={ghostMat} />
+            <mesh geometry={geos.samuraiHat.kimono} material={ghostMat} />
+            <mesh geometry={geos.samuraiHat.sugegasa} material={wireMat} />
+          </>
+        );
+      case 'samuraiChonmage':
+        return (
+          <>
+            <mesh geometry={geos.samuraiChonmage.hakama} material={ghostMat} />
+            <mesh geometry={geos.samuraiChonmage.haori} material={ghostMat} />
+            <mesh geometry={geos.samuraiChonmage.hair} material={wireMat} />
+          </>
+        );
+      case 'daimyo':
+        return (
+          <>
+            <mesh geometry={geos.daimyo.hakama} material={ghostMat} />
+            <mesh geometry={geos.daimyo.kamishimo} material={wireMat} />
+            <mesh geometry={geos.daimyo.hair} material={ghostMat} />
+          </>
+        );
+      case 'princess':
+        return (
+          <>
+            <mesh geometry={geos.princess.kimonoMain} material={ghostMat} />
+            <mesh geometry={geos.princess.obiGold} material={wireMat} />
+            <mesh geometry={geos.princess.hair} material={ghostMat} />
+          </>
+        );
+      case 'horse':
+        return (
+          <>
+            <mesh geometry={geos.horse.coat} material={ghostMat} />
+            <mesh geometry={geos.horse.maneTail} material={wireMat} />
+            <mesh geometry={geos.horse.saddleCloth} material={wireMat} />
+          </>
+        );
+    }
+  };
+
+  return (
+    <group position={position}>
+      <group scale={previewScale}>{renderMeshes()}</group>
+      {/* 地面ターゲット枠 */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
+        <ringGeometry args={[0.55, 0.7, 4]} />
+        <meshBasicMaterial color="#fbbf24" transparent opacity={0.9} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
+// === 各種3Dオブジェクトのコンポーネント ===
+
+function Tree({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().tree, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.trunk} material={mats.bark} castShadow receiveShadow />
+      <mesh geometry={geos.canopyMain} material={mats.leafRound} castShadow receiveShadow />
+      <mesh geometry={geos.canopyHighlight} material={mats.leafHighlight} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.5, 0]}>
+          <boxGeometry args={[2.22, 3.05, 2.22]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function ConeTree({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().coneTree, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.trunk} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.foliageMain} material={mats.leafPine} castShadow receiveShadow />
+      <mesh geometry={geos.foliageTip} material={mats.leafPineTip} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.85, 0]}>
+          <boxGeometry args={[2.16, 3.75, 2.16]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Stone({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().stone, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.main} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.moss} material={mats.stoneMossy} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.5, 0]}>
+          <boxGeometry args={[1.3, 1.05, 1.3]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function FaceStone({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().faceStone, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.body} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.light} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.moss} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.dark} material={mats.stoneDark} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.85, 0]}>
+          <boxGeometry args={[1.48, 1.72, 1.32]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Pond({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().pond, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.soilBed} material={mats.soil} receiveShadow />
+      <mesh geometry={geos.stoneRim} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.mossRim} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.water} material={mats.waterPond} receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.2, 0]}>
+          <boxGeometry args={[4.3, 0.42, 4.3]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function River({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().river, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.soilBed} material={mats.soil} receiveShadow />
+      <mesh geometry={geos.stoneBank} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.mossBank} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.water} material={mats.waterRiver} receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.16, 0.5]}>
+          <boxGeometry args={[5.4, 0.34, 6.2]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Lantern({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().lantern, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneMain} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.stoneLight} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.stoneMoss} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.glowCore} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0, 1.68, 0]}
+          color="#ffb84d"
+          intensity={timeOfDay === 'night' ? 3.0 : 1.3}
+          distance={7}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.35, 0]}>
+          <boxGeometry args={[1.22, 2.75, 1.22]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Bridge({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().bridge, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneAbutment} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.beams} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.planks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.rails} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.brassCaps} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.65, 0]}>
+          <boxGeometry args={[3.35, 1.35, 1.48]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Hill({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hill, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.soilBase} material={mats.soil} castShadow receiveShadow />
+      <mesh geometry={geos.grassTop} material={mats.grass} castShadow receiveShadow />
+      <mesh geometry={geos.rockOutcrops} material={mats.stoneMossy} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.96, 0]}>
+          <boxGeometry args={[3.76, 1.96, 3.76]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 10. 枯山水 (Karesansui)
+function Karesansui({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().karesansui, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.frame} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.sand} material={mats.sandRaked} receiveShadow />
+      <mesh geometry={geos.rocks} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.moss} material={mats.stoneMossy} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.48, 0]}>
+          <boxGeometry args={[4.02, 0.98, 2.98]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 11. 東屋 (Azumaya)
+function Azumaya({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().azumaya, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.pillars} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.roof} material={mats.thatchRoof} castShadow receiveShadow />
+      <mesh geometry={geos.finial} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.66, 0]}>
+          <boxGeometry args={[3.04, 3.36, 3.04]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 12. 鹿威し (Shishi-odoshi - 竹筒の周期動作アニメーション付き)
+function Shishiodoshi({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().shishiodoshi, []);
+  const rockerRef = useRef<THREE.Mesh>(null);
+
+  useFrame(({ clock }) => {
+    if (!rockerRef.current) return;
+    const cycle = clock.getElapsedTime() % 4.5;
+    let angle = -0.34; // 待機時は後ろ傾き
+    if (cycle < 2.8) {
+      // 水が溜まるにつれ少しずつ前へ傾く
+      const fill = cycle / 2.8;
+      angle = -0.34 + fill * 0.22;
+    } else if (cycle < 3.15) {
+      // 前方へ勢いよく倒れ込む
+      const p = (cycle - 2.8) / 0.35;
+      angle = -0.12 + p * 0.62;
+    } else if (cycle < 3.55) {
+      // 受け石に当たって反動で戻る
+      const p = (cycle - 3.15) / 0.4;
+      angle = 0.5 - p * 0.88;
+    } else {
+      // 微振動で落ち着く
+      const p = (cycle - 3.55) / 0.95;
+      angle = -0.34 + Math.sin(p * Math.PI * 3) * 0.05 * (1 - p);
+    }
+    rockerRef.current.rotation.x = angle;
+  });
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBasin} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.moss} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.water} material={mats.waterPond} receiveShadow />
+      <mesh geometry={geos.bambooFrame} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh
+        ref={rockerRef}
+        position={[0, 0.56, 0.06]}
+        geometry={geos.rockerTube}
+        material={mats.bambooGreen}
+        castShadow
+        receiveShadow
+      />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.52, 0]}>
+          <boxGeometry args={[1.22, 1.06, 1.22]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 13. 竹垣 (Bamboo Fence)
+function BambooFence({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().bambooFence, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.postsAndRails} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.slats} material={mats.bambooGreen} castShadow receiveShadow />
+      <mesh geometry={geos.ropes} material={mats.ropeBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.74, 0]}>
+          <boxGeometry args={[2.5, 1.5, 0.36]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 14. 竹藪 (Bamboo Grove)
+function BambooGrove({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().bambooGrove, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.soilBase} material={mats.soil} castShadow receiveShadow />
+      <mesh geometry={geos.mossBase} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.stalks} material={mats.bambooGreen} castShadow receiveShadow />
+      <mesh geometry={geos.leaves} material={mats.bambooLeaf} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.88, 0]}>
+          <boxGeometry args={[2.36, 3.82, 2.36]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 15. 石畳 (延段・切石敷き通路)
+function Ishidatami({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().ishidatami, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.bed} material={mats.soil} receiveShadow />
+      <mesh geometry={geos.curb} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.slabsMain} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.slabsLight} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.moss} material={mats.stoneMossy} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.08, 0]}>
+          <boxGeometry args={[2.48, 0.18, 1.44]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 16. 海鼠壁（瓦屋根付き・武家屋敷塀・可変幅＆90度入隅出隅対応）
+interface NamakoCornerInfo {
+  leftEnd: WallEndStyle;
+  rightEnd: WallEndStyle;
+  drawLeftHip: boolean;
+  drawRightHip: boolean;
+}
+
+function NamakoWall({
+  position,
+  rotation,
+  scale,
+  wallLength = 4.0,
+  cornerInfo,
+  isDragging,
+  isSelected,
+  onPointerDown,
+  interactive,
+}: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const leftEnd: WallEndStyle = cornerInfo?.leftEnd ?? 'free';
+  const rightEnd: WallEndStyle = cornerInfo?.rightEnd ?? 'free';
+  const drawLeftHip = Boolean(cornerInfo?.drawLeftHip);
+  const drawRightHip = Boolean(cornerInfo?.drawRightHip);
+
+  const geos = useMemo(
+    () => getNamakoWallGeometries(wallLength, leftEnd, rightEnd, drawLeftHip, drawRightHip),
+    [wallLength, leftEnd, rightEnd, drawLeftHip, drawRightHip]
+  );
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.namakoLower} material={mats.namako} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiUpper} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.timberFrame} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.3, 0]}>
+          <boxGeometry args={[wallLength + 0.28, 2.64, 1.62]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 17. 武家屋敷（海鼠壁腰壁・式台玄関・切妻本瓦葺・夜間障子点灯）
+function BukeYashiki({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().bukeYashiki, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.namakoBase} material={mats.namako} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiWall} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.timberFrame} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      {isLit && (
+        <pointLight
+          position={[0, 1.55, 1.85]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 3.2 : 1.4}
+          distance={8}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.85, 0.08]}>
+          <boxGeometry args={[5.9, 3.74, 4.78]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 18. 菅笠を被った武士
+function SamuraiHat({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().samuraiHat, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.hakama} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.katana} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.sugegasa} material={mats.strawHat} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.96, 0.04]}>
+          <boxGeometry args={[0.98, 1.94, 0.98]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 19. 丁髷の武士
+function SamuraiChonmage({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().samuraiChonmage, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.hakama} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.haori} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.katana} material={mats.lacquer} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.92, 0.04]}>
+          <boxGeometry args={[0.88, 1.86, 0.88]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 20. 大名
+function Daimyo({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().daimyo, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.hakama} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.kamishimo} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.katana} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.fan} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.98, 0.04]}>
+          <boxGeometry args={[1.02, 1.98, 0.92]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 21. お姫様
+function Princess({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().princess, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.shoes} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.kimonoMain} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.kimonoInner} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.obiGold} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.88, 0.02]}>
+          <boxGeometry args={[0.84, 1.78, 0.72]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 22. 馬
+function Horse({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().horse, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.coat} material={mats.horseCoat} castShadow receiveShadow />
+      <mesh geometry={geos.maneTail} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.hooves} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.saddleCloth} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.saddleWood} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.tackGold} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.98, 0.1]}>
+          <boxGeometry args={[0.78, 1.98, 2.38]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+const ACTOR_HEAD_TOP_Y: Record<string, number> = {
+  samuraiHat: 1.93,
+  samuraiChonmage: 1.85,
+  daimyo: 1.97,
+  princess: 1.77,
+  horse: 1.97,
+};
+
+function ActorHeadMarker({ headTopY }: { headTopY: number }) {
+  const markerRef = useRef<THREE.Group>(null);
+  const coneGeo = useMemo(() => new THREE.ConeGeometry(0.1, 0.2, 3), []);
+  const wireGeo = useMemo(() => new THREE.EdgesGeometry(coneGeo), [coneGeo]);
+
+  useEffect(() => {
+    return () => {
+      coneGeo.dispose();
+      wireGeo.dispose();
+    };
+  }, [coneGeo, wireGeo]);
+
+  useFrame(({ clock }) => {
+    const g = markerRef.current;
+    if (!g) return;
+    const t = clock.getElapsedTime();
+    g.position.y = headTopY + Math.sin(t * 3.0) * 0.035;
+    g.rotation.y = t * 1.4;
+  });
+
+  return (
+    <group ref={markerRef} position={[0, headTopY, 0]}>
+      <mesh geometry={coneGeo} rotation={[Math.PI, 0, 0]}>
+        <meshStandardMaterial
+          color="#f59e0b"
+          emissive="#d97706"
+          emissiveIntensity={0.45}
+          roughness={0.3}
+          metalness={0.2}
+          flatShading
+        />
+      </mesh>
+      <lineSegments geometry={wireGeo} rotation={[Math.PI, 0, 0]}>
+        <lineBasicMaterial color="#fef3c7" transparent opacity={0.75} />
+      </lineSegments>
+    </group>
+  );
+}
+
+// === 海鼠壁 90度接続・磁気スナップ計算ヘルパー ===
+function getNamakoAxes(rotY: number) {
+  return {
+    ux: Math.cos(rotY),
+    uz: -Math.sin(rotY),
+    vx: Math.sin(rotY),
+    vz: Math.cos(rotY),
+  };
+}
+
+function getNamakoLength(obj: GardenObject, legacyDefault = 2.4): number {
+  return clampNum(obj.length, 2.0, 24.0, legacyDefault);
+}
+
+function computeNamakoCornerMap(objects: GardenObject[]): Record<string, NamakoCornerInfo> {
+  const walls = objects.filter((o) => o.type === 'namakoWall');
+  const result: Record<string, NamakoCornerInfo> = {};
+  if (walls.length < 2) return result;
+
+  const meta = walls.map((w) => {
+    const scale = w.scale || 1.0;
+    const len = getNamakoLength(w);
+    const halfWorld = len * scale * 0.5;
+    const axes = getNamakoAxes(w.rotation[1]);
+    const lx = w.position[0] - axes.ux * halfWorld;
+    const lz = w.position[2] - axes.uz * halfWorld;
+    const rx = w.position[0] + axes.ux * halfWorld;
+    const rz = w.position[2] + axes.uz * halfWorld;
+    return { w, scale, len, halfWorld, ...axes, lx, lz, rx, rz };
+  });
+
+  for (const m of meta) {
+    let leftEnd: WallEndStyle = 'free';
+    let rightEnd: WallEndStyle = 'free';
+    let drawLeftHip = false;
+    let drawRightHip = false;
+
+    const resolveEndpoint = (
+      endX: number,
+      endZ: number,
+      outX: number,
+      outZ: number,
+      isLeft: boolean
+    ) => {
+      let bestStyle: WallEndStyle = 'free';
+      let bestHip = false;
+      let bestDist = Infinity;
+
+      for (const other of meta) {
+        if (other.w.id === m.w.id) continue;
+        const tol = 0.58 * Math.min(m.scale, other.scale);
+
+        // 1. 端点同士の90度入隅/出隅・180度直結チェック
+        const candidates: { px: number; pz: number; intoX: number; intoZ: number }[] = [
+          { px: other.lx, pz: other.lz, intoX: other.ux, intoZ: other.uz },
+          { px: other.rx, pz: other.rz, intoX: -other.ux, intoZ: -other.uz },
+        ];
+
+        for (const c of candidates) {
+          const dist = Math.hypot(endX - c.px, endZ - c.pz);
+          if (dist < tol && dist < bestDist) {
+            const dotOut = outX * c.intoX + outZ * c.intoZ;
+            if (Math.abs(dotOut) < 0.18) {
+              // 約90度のコーナー接続
+              const projZ = m.vx * c.intoX + m.vz * c.intoZ;
+              bestStyle = projZ > 0 ? 'turnPosZ' : 'turnNegZ';
+              bestHip = m.w.id < other.w.id;
+              bestDist = dist;
+            } else if (dotOut > 0.92) {
+              // 180度直結
+              bestStyle = 'flush';
+              bestHip = false;
+              bestDist = dist;
+            }
+          }
+        }
+
+        // 2. T字接続（端点が他方の壁の側面へ90度に突き当たる場合）
+        if (bestStyle === 'free') {
+          const dx = endX - other.w.position[0];
+          const dz = endZ - other.w.position[2];
+          const t = dx * other.ux + dz * other.uz;
+          const d = Math.abs(dx * other.vx + dz * other.vz);
+          const dotAxis = Math.abs(m.ux * other.ux + m.uz * other.uz);
+          if (
+            Math.abs(t) < other.halfWorld - 0.32 * other.scale &&
+            d < 0.48 * m.scale &&
+            dotAxis < 0.18 &&
+            d < bestDist
+          ) {
+            bestStyle = 'tee';
+            bestHip = false;
+            bestDist = d;
+          }
+        }
+      }
+
+      if (isLeft) {
+        leftEnd = bestStyle;
+        drawLeftHip = bestHip;
+      } else {
+        rightEnd = bestStyle;
+        drawRightHip = bestHip;
+      }
+    };
+
+    resolveEndpoint(m.lx, m.lz, -m.ux, -m.uz, true);
+    resolveEndpoint(m.rx, m.rz, m.ux, m.uz, false);
+
+    result[m.w.id] = { leftEnd, rightEnd, drawLeftHip, drawRightHip };
+  }
+
+  return result;
+}
+
+function snapNamakoWallDrag(
+  dragged: GardenObject,
+  rawX: number,
+  rawZ: number,
+  allObjects: GardenObject[]
+): { x: number; z: number; rotY: number; snapPoint: [number, number] | null } {
+  const others = allObjects.filter((o) => o.type === 'namakoWall' && o.id !== dragged.id);
+  const baseRotY = dragged.rotation[1];
+  if (others.length === 0) {
+    return { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
+  }
+
+  const dScale = dragged.scale || 1.0;
+  const dHalf = getNamakoLength(dragged) * dScale * 0.5;
+  const dAxes = getNamakoAxes(baseRotY);
+
+  let bestDist = 0.85;
+  let bestResult: { x: number; z: number; rotY: number; snapPoint: [number, number] } | null = null;
+
+  const snapAngleToTarget = (curRotY: number, targetRotY: number): number => {
+    const candidates = [
+      targetRotY,
+      targetRotY + Math.PI * 0.5,
+      targetRotY + Math.PI,
+      targetRotY - Math.PI * 0.5,
+    ];
+    let bestA = curRotY;
+    let bestDiff = 0.25; // 約14度以内なら正確な直角・平行へ吸着
+    for (const c of candidates) {
+      const diff = Math.atan2(Math.sin(curRotY - c), Math.cos(curRotY - c));
+      if (Math.abs(diff) < bestDiff) {
+        bestDiff = Math.abs(diff);
+        bestA = c;
+      }
+    }
+    return bestA;
+  };
+
+  for (const other of others) {
+    const oScale = other.scale || 1.0;
+    const oHalf = getNamakoLength(other) * oScale * 0.5;
+    const oAxes = getNamakoAxes(other.rotation[1]);
+
+    const otherEnds: [number, number][] = [
+      [other.position[0] - oAxes.ux * oHalf, other.position[2] - oAxes.uz * oHalf],
+      [other.position[0] + oAxes.ux * oHalf, other.position[2] + oAxes.uz * oHalf],
+    ];
+
+    for (const endSign of [-1, 1] as const) {
+      const myEndX = rawX + dAxes.ux * dHalf * endSign;
+      const myEndZ = rawZ + dAxes.uz * dHalf * endSign;
+
+      // 1. 端点同士のスナップ
+      for (const [ox, oz] of otherEnds) {
+        const dist = Math.hypot(myEndX - ox, myEndZ - oz);
+        if (dist < bestDist) {
+          const snappedRotY = snapAngleToTarget(baseRotY, other.rotation[1]);
+          const sAxes = getNamakoAxes(snappedRotY);
+          const centerX = ox - sAxes.ux * dHalf * endSign;
+          const centerZ = oz - sAxes.uz * dHalf * endSign;
+          bestDist = dist;
+          bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [ox, oz] };
+        }
+      }
+
+      // 2. T字突き当てスナップ
+      const dx = myEndX - other.position[0];
+      const dz = myEndZ - other.position[2];
+      const t = dx * oAxes.ux + dz * oAxes.uz;
+      const perpDist = Math.abs(dx * oAxes.vx + dz * oAxes.vz);
+      const dotAxis = Math.abs(dAxes.ux * oAxes.ux + dAxes.uz * oAxes.uz);
+      if (Math.abs(t) < oHalf - 0.35 * oScale && perpDist < 0.62 && perpDist < bestDist && dotAxis < 0.24) {
+        const snappedRotY = snapAngleToTarget(baseRotY, other.rotation[1]);
+        const sAxes = getNamakoAxes(snappedRotY);
+        const targetPtX = other.position[0] + oAxes.ux * t;
+        const targetPtZ = other.position[2] + oAxes.uz * t;
+        const centerX = targetPtX - sAxes.ux * dHalf * endSign;
+        const centerZ = targetPtZ - sAxes.uz * dHalf * endSign;
+        bestDist = perpDist;
+        bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [targetPtX, targetPtZ] };
+      }
+    }
+  }
+
+  return bestResult ?? { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
+}
+
+// === キャラクター・馬の自律移動シミュレーション＆3D経路可視化 ===
+interface ActorRuntimeState {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  phase: number;
+  waitTimer: number;
+  targetX: number;
+  targetZ: number;
+  wpIndex: number;
+  wpDir: 1 | -1;
+  heightTimer: number;
+  moving: boolean;
+}
+
+function pickPatrolTarget(
+  obj: GardenObject,
+  motion: ObjectMotionConfig,
+  objects: GardenObject[],
+  fallbackX: number,
+  fallbackZ: number
+): [number, number] {
+  const minX = Math.max(-18.8, obj.position[0] - motion.zoneHalfW);
+  const maxX = Math.min(18.8, obj.position[0] + motion.zoneHalfW);
+  const minZ = Math.max(-18.8, obj.position[2] - motion.zoneHalfD);
+  const maxZ = Math.min(18.8, obj.position[2] + motion.zoneHalfD);
+
+  for (let i = 0; i < 14; i++) {
+    const cx = minX + Math.random() * Math.max(0.4, maxX - minX);
+    const cz = minZ + Math.random() * Math.max(0.4, maxZ - minZ);
+    const dist = Math.hypot(cx - fallbackX, cz - fallbackZ);
+    if (dist > 0.8 && isPointClearOfObstacles(cx, cz, objects, obj.id)) {
+      return [cx, cz];
+    }
+  }
+  return [obj.position[0], obj.position[2]];
+}
+
+function ShowcaseSimulationController({
+  studioMode,
+  motionPlaying,
+  resetTick,
+  objects,
+  actorGroupRefs,
+  actorBodyRefs,
+  detectHeightRef,
+  actorIdSet,
+}: {
+  studioMode: StudioMode;
+  motionPlaying: boolean;
+  resetTick: number;
+  objects: GardenObject[];
+  actorGroupRefs: React.MutableRefObject<Map<string, THREE.Group>>;
+  actorBodyRefs: React.MutableRefObject<Map<string, THREE.Group>>;
+  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>) => number>;
+  actorIdSet: Set<string>;
+}) {
+  const runtimeRef = useRef<Map<string, ActorRuntimeState>>(new Map());
+  const prevResetRef = useRef<number>(resetTick);
+  const prevModeRef = useRef<StudioMode>(studioMode);
+
+  // 定位置初期化・編集モード復帰・リセット時にランタイム座標とThree.Groupを同期復元
+  useEffect(() => {
+    const resetRequested =
+      prevResetRef.current !== resetTick ||
+      studioMode === 'edit' ||
+      (prevModeRef.current === 'edit' && studioMode === 'showcase');
+
+    prevResetRef.current = resetTick;
+    prevModeRef.current = studioMode;
+
+    const rtMap = runtimeRef.current;
+    const validIds = new Set<string>();
+
+    for (const obj of objects) {
+      if (!ACTOR_TYPES.has(obj.type)) continue;
+      validIds.add(obj.id);
+      const existing = rtMap.get(obj.id);
+      if (!existing || resetRequested) {
+        const motion = obj.motion;
+        const initTarget: [number, number] =
+          motion && motion.kind === 'route' && motion.waypoints.length >= 2
+            ? motion.waypoints[1]
+            : motion && motion.kind === 'patrol'
+              ? pickPatrolTarget(obj, motion, objects, obj.position[0], obj.position[2])
+              : [obj.position[0], obj.position[2]];
+
+        rtMap.set(obj.id, {
+          x: obj.position[0],
+          y: obj.position[1],
+          z: obj.position[2],
+          yaw: obj.rotation[1],
+          phase: 0,
+          waitTimer: 0.2,
+          targetX: initTarget[0],
+          targetZ: initTarget[1],
+          wpIndex: motion && motion.kind === 'route' && motion.waypoints.length >= 2 ? 1 : 0,
+          wpDir: 1,
+          heightTimer: 0,
+          moving: false,
+        });
+
+        const grp = actorGroupRefs.current.get(obj.id);
+        if (grp) {
+          grp.position.set(obj.position[0], obj.position[1], obj.position[2]);
+          grp.rotation.set(obj.rotation[0], obj.rotation[1], obj.rotation[2]);
+        }
+        const body = actorBodyRefs.current.get(obj.id);
+        if (body) {
+          body.position.set(0, 0, 0);
+          body.rotation.set(0, 0, 0);
+        }
+      }
+    }
+
+    for (const id of rtMap.keys()) {
+      if (!validIds.has(id)) rtMap.delete(id);
+    }
+  }, [objects, studioMode, resetTick, actorGroupRefs, actorBodyRefs]);
+
+  useFrame((_, delta) => {
+    if (studioMode !== 'showcase') return;
+    const dt = Math.min(delta, 0.05);
+    const rtMap = runtimeRef.current;
+
+    for (const obj of objects) {
+      if (!ACTOR_TYPES.has(obj.type)) continue;
+      const grp = actorGroupRefs.current.get(obj.id);
+      const body = actorBodyRefs.current.get(obj.id);
+      const rt = rtMap.get(obj.id);
+      if (!grp || !rt) continue;
+
+      const motion = obj.motion;
+      if (!motionPlaying || !motion || motion.kind === 'none') {
+        rt.moving = false;
+        if (body) {
+          body.position.y = THREE.MathUtils.damp(body.position.y, 0, 12, dt);
+          body.rotation.z = THREE.MathUtils.damp(body.rotation.z, 0, 12, dt);
+          body.rotation.x = THREE.MathUtils.damp(body.rotation.x, 0, 12, dt);
+        }
+        continue;
+      }
+
+      let isMovingNow = false;
+      if (motion.kind === 'route') {
+        const wps = motion.waypoints;
+        if (wps.length >= 2) {
+          const idx = Math.max(0, Math.min(wps.length - 1, rt.wpIndex));
+          const [tx, tz] = wps[idx];
+          if (rt.waitTimer > 0) {
+            rt.waitTimer = Math.max(0, rt.waitTimer - dt);
+          } else {
+            const dx = tx - rt.x;
+            const dz = tz - rt.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.16) {
+              rt.x = tx;
+              rt.z = tz;
+              if (motion.routeMode === 'loop') {
+                rt.wpIndex = (idx + 1) % wps.length;
+                if (rt.wpIndex === 0) rt.waitTimer = 0.35;
+              } else {
+                if (idx >= wps.length - 1) {
+                  rt.wpDir = -1;
+                  rt.wpIndex = Math.max(0, idx - 1);
+                  rt.waitTimer = 0.65;
+                } else if (idx <= 0) {
+                  rt.wpDir = 1;
+                  rt.wpIndex = Math.min(wps.length - 1, idx + 1);
+                  rt.waitTimer = 0.65;
+                } else {
+                  rt.wpIndex = idx + rt.wpDir;
+                }
+              }
+            } else {
+              const step = Math.min(dist, motion.speed * dt);
+              rt.x += (dx / dist) * step;
+              rt.z += (dz / dist) * step;
+              const desiredYaw = Math.atan2(dx, dz);
+              const diff = wrapAngleRad(desiredYaw - rt.yaw);
+              rt.yaw = wrapAngleRad(rt.yaw + diff * (1 - Math.exp(-8.5 * dt)));
+              isMovingNow = true;
+            }
+          }
+        }
+      } else if (motion.kind === 'patrol') {
+        if (rt.waitTimer > 0) {
+          rt.waitTimer = Math.max(0, rt.waitTimer - dt);
+        } else {
+          const dx = rt.targetX - rt.x;
+          const dz = rt.targetZ - rt.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.18) {
+            const [nx, nz] = pickPatrolTarget(obj, motion, objects, rt.x, rt.z);
+            rt.targetX = nx;
+            rt.targetZ = nz;
+            rt.waitTimer = 0.55 + Math.random() * 1.35;
+          } else {
+            const step = Math.min(dist, motion.speed * dt);
+            rt.x += (dx / dist) * step;
+            rt.z += (dz / dist) * step;
+            const desiredYaw = Math.atan2(dx, dz);
+            const diff = wrapAngleRad(desiredYaw - rt.yaw);
+            rt.yaw = wrapAngleRad(rt.yaw + diff * (1 - Math.exp(-7.5 * dt)));
+            isMovingNow = true;
+          }
+        }
+      }
+
+      rt.moving = isMovingNow;
+
+      // 歩行中の段差・太鼓橋・石畳への自動高さ追従
+      rt.heightTimer -= dt;
+      if (rt.heightTimer <= 0) {
+        rt.heightTimer = 0.055;
+        const groundY = detectHeightRef.current(rt.x, rt.z, actorIdSet);
+        rt.y = THREE.MathUtils.damp(rt.y, groundY, 18, 0.055);
+      } else {
+        const groundY = detectHeightRef.current(rt.x, rt.z, actorIdSet);
+        rt.y = THREE.MathUtils.damp(rt.y, groundY, 12, dt);
+      }
+
+      grp.position.set(rt.x, rt.y, rt.z);
+      grp.rotation.set(0, rt.yaw, 0);
+
+      if (body) {
+        if (isMovingNow) {
+          const isHorse = obj.type === 'horse';
+          rt.phase += dt * motion.speed * (isHorse ? 6.5 : 8.2);
+          const hop = Math.abs(Math.sin(rt.phase)) * (isHorse ? 0.055 : 0.036);
+          const sway = Math.sin(rt.phase) * (isHorse ? 0.018 : 0.028);
+          const lean = isHorse ? Math.sin(rt.phase * 2) * 0.022 : 0.028;
+          body.position.y = hop;
+          body.rotation.z = sway;
+          body.rotation.x = lean;
+        } else {
+          body.position.y = THREE.MathUtils.damp(body.position.y, 0, 12, dt);
+          body.rotation.z = THREE.MathUtils.damp(body.rotation.z, 0, 12, dt);
+          body.rotation.x = THREE.MathUtils.damp(body.rotation.x, 0, 12, dt);
+        }
+      }
+    }
+  });
+
+  return null;
+}
+
+function MotionOverlay3D({
+  actor,
+  detectHeightRef,
+  actorIdSet,
+}: {
+  actor: GardenObject | null;
+  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>) => number>;
+  actorIdSet: Set<string>;
+}) {
+  const motion = actor?.motion;
+
+  const routeBeams = useMemo(() => {
+    if (!actor || !motion || motion.kind !== 'route' || motion.waypoints.length < 2) return [];
+    const wps = motion.waypoints;
+    const segments: {
+      cx: number;
+      cy: number;
+      cz: number;
+      len: number;
+      yaw: number;
+      pitch: number;
+    }[] = [];
+    const pairs: [[number, number], [number, number]][] = [];
+    for (let i = 0; i < wps.length - 1; i++) {
+      pairs.push([wps[i], wps[i + 1]]);
+    }
+    if (motion.routeMode === 'loop' && wps.length >= 3) {
+      pairs.push([wps[wps.length - 1], wps[0]]);
+    }
+    for (const [p1, p2] of pairs) {
+      const y1 = detectHeightRef.current(p1[0], p1[1], actorIdSet) + 0.14;
+      const y2 = detectHeightRef.current(p2[0], p2[1], actorIdSet) + 0.14;
+      const dx = p2[0] - p1[0];
+      const dy = y2 - y1;
+      const dz = p2[1] - p1[1];
+      const horiz = Math.hypot(dx, dz);
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.05) continue;
+      segments.push({
+        cx: (p1[0] + p2[0]) * 0.5,
+        cy: (y1 + y2) * 0.5,
+        cz: (p1[1] + p2[1]) * 0.5,
+        len,
+        yaw: Math.atan2(dx, dz),
+        pitch: -Math.atan2(dy, horiz),
+      });
+    }
+    return segments;
+  }, [actor, motion, detectHeightRef, actorIdSet]);
+
+  if (!actor || !motion || motion.kind === 'none') return null;
+
+  if (motion.kind === 'patrol') {
+    const cx = actor.position[0];
+    const cz = actor.position[2];
+    const minX = Math.max(-19.2, cx - motion.zoneHalfW);
+    const maxX = Math.min(19.2, cx + motion.zoneHalfW);
+    const minZ = Math.max(-19.2, cz - motion.zoneHalfD);
+    const maxZ = Math.min(19.2, cz + motion.zoneHalfD);
+    const midX = (minX + maxX) * 0.5;
+    const midZ = (minZ + maxZ) * 0.5;
+    const w = Math.max(0.5, maxX - minX);
+    const d = Math.max(0.5, maxZ - minZ);
+    const y = 0.05;
+    return (
+      <group>
+        <mesh position={[midX, y - 0.015, midZ]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[w, d]} />
+          <meshBasicMaterial color="#d97706" transparent opacity={0.1} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh position={[midX, y, minZ]}>
+          <boxGeometry args={[w + 0.06, 0.04, 0.06]} />
+          <meshBasicMaterial color="#f59e0b" transparent opacity={0.85} />
+        </mesh>
+        <mesh position={[midX, y, maxZ]}>
+          <boxGeometry args={[w + 0.06, 0.04, 0.06]} />
+          <meshBasicMaterial color="#f59e0b" transparent opacity={0.85} />
+        </mesh>
+        <mesh position={[minX, y, midZ]}>
+          <boxGeometry args={[0.06, 0.04, d + 0.06]} />
+          <meshBasicMaterial color="#f59e0b" transparent opacity={0.85} />
+        </mesh>
+        <mesh position={[maxX, y, midZ]}>
+          <boxGeometry args={[0.06, 0.04, d + 0.06]} />
+          <meshBasicMaterial color="#f59e0b" transparent opacity={0.85} />
+        </mesh>
+      </group>
+    );
+  }
+
+  return (
+    <group>
+      {routeBeams.map((seg, i) => (
+        <group key={`seg-${i}`} position={[seg.cx, seg.cy, seg.cz]} rotation={[0, seg.yaw, 0]}>
+          <mesh rotation={[seg.pitch, 0, 0]}>
+            <boxGeometry args={[0.055, 0.035, seg.len]} />
+            <meshBasicMaterial color="#f59e0b" transparent opacity={0.88} />
+          </mesh>
+        </group>
+      ))}
+      {motion.waypoints.map(([wx, wz], idx) => {
+        const wy = detectHeightRef.current(wx, wz, actorIdSet);
+        const isFirst = idx === 0;
+        const isLast = idx === motion.waypoints.length - 1;
+        const markerColor = isFirst ? '#22c55e' : isLast ? '#ef4444' : '#f59e0b';
+        return (
+          <group key={`${idx}-${wx.toFixed(2)}-${wz.toFixed(2)}`} position={[wx, wy + 0.04, wz]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.24, 0.36, 8]} />
+              <meshBasicMaterial color={markerColor} transparent opacity={0.9} side={THREE.DoubleSide} />
+            </mesh>
+            <mesh position={[0, 0.55, 0]}>
+              <cylinderGeometry args={[0.03, 0.03, 1.1, 8]} />
+              <meshBasicMaterial color={markerColor} transparent opacity={0.8} />
+            </mesh>
+            <mesh position={[0, 1.15, 0]}>
+              <boxGeometry args={[0.18, 0.18, 0.18]} />
+              <meshBasicMaterial color={markerColor} />
+            </mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+// === メインアプリケーション ===
+const STORAGE_KEY = 'solid_garden_objects';
+const GROUND_STORAGE_KEY = 'solid_garden_ground';
+const DEFAULT_PRESET_STORAGE_KEY = 'solid_garden_default_preset';
+
+interface GardenPresetPayload {
+  version?: number;
+  exportedAt?: string;
+  objects: GardenObject[];
+  groundConfig: GroundConfig;
+  groundTiles: Record<string, GroundTile>;
+  backdropTone?: number;
+  timeOfDay?: 'day' | 'evening' | 'night';
+  wallColor?: string;
+  showWall?: boolean;
+}
+
+// 組み込み済みの既定庭園データ（リミックス先・新規アカウントでも自動適用）
+function getBuiltinDefaultGarden(): GardenPresetPayload | null {
+  return parsePresetPayload(BUILTIN_DEFAULT_GARDEN_DATA);
+}
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+}
+
+function sanitizeGroundConfig(raw: unknown, fallback: GroundConfig = DEFAULT_GROUND_CONFIG): GroundConfig {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const obj = raw as Record<string, unknown>;
+  const texture =
+    typeof obj.texture === 'string' && GROUND_KINDS.includes(obj.texture as GroundTextureKind)
+      ? (obj.texture as GroundTextureKind)
+      : fallback.texture;
+  const color =
+    typeof obj.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.color)
+      ? obj.color.toLowerCase()
+      : fallback.color;
+  const brightness = clampNum(obj.brightness, 0.3, 1.6, fallback.brightness);
+  return { texture, color, brightness };
+}
+
+function sanitizeGroundTiles(raw: unknown): Record<string, GroundTile> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, GroundTile> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    const parts = key.split(',');
+    if (parts.length !== 2) continue;
+    const gx = Number(parts[0]);
+    const gz = Number(parts[1]);
+    if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
+    if (gx < -20 || gx > 19 || gz < -20 || gz > 19) continue;
+    result[`${gx},${gz}`] = sanitizeGroundConfig(val, DEFAULT_BRUSH_CONFIG);
+  }
+  return result;
+}
+
+function sanitizeGardenObjectArray(rawObjects: unknown[]): GardenObject[] {
+  const validTypes = Object.keys(ITEM_NAMES) as ObjType[];
+  const isNumTuple3 = (val: unknown): val is [number, number, number] =>
+    Array.isArray(val) && val.length === 3 && val.every((n) => typeof n === 'number' && Number.isFinite(n));
+  const seenIds = new Set<string>();
+
+  return rawObjects
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.type === 'string' && validTypes.includes(item.type as ObjType))
+    .map((item) => {
+      const scaleVal = typeof item.scale === 'number' && Number.isFinite(item.scale) && item.scale > 0 ? item.scale : 1.0;
+      const heightScaleVal =
+        typeof item.heightScale === 'number' && Number.isFinite(item.heightScale) && item.heightScale > 0
+          ? item.heightScale
+          : 1.0;
+      let objId =
+        typeof item.id === 'string' && item.id.trim() ? item.id : Math.random().toString(36).substring(2, 9);
+      while (seenIds.has(objId)) {
+        objId = Math.random().toString(36).substring(2, 9);
+      }
+      seenIds.add(objId);
+      const lengthVal =
+        item.type === 'namakoWall'
+          ? typeof item.length === 'number' && Number.isFinite(item.length)
+            ? Math.max(2.0, Math.min(24.0, item.length))
+            : 2.4
+          : undefined;
+      const rawPos = isNumTuple3(item.position) ? item.position : [0, 0, 0];
+      const cleanMotion = sanitizeObjectMotion(item.motion, item.type as ObjType);
+      return {
+        id: objId,
+        type: item.type as ObjType,
+        position: [
+          clampNum(rawPos[0], -25, 25, 0),
+          clampNum(rawPos[1], -2.0, 12.0, 0),
+          clampNum(rawPos[2], -25, 25, 0),
+        ] as [number, number, number],
+        rotation: isNumTuple3(item.rotation) ? item.rotation : [0, 0, 0],
+        scale: scaleVal,
+        heightScale: heightScaleVal,
+        ...(lengthVal !== undefined ? { length: lengthVal } : {}),
+        ...(item.locked === true ? { locked: true } : {}),
+        ...(cleanMotion ? { motion: cleanMotion } : {}),
+      };
+    });
+}
+
+function parsePresetPayload(raw: unknown): GardenPresetPayload | null {
+  if (!raw || (typeof raw !== 'object' && !Array.isArray(raw))) return null;
+  const rawObjects = Array.isArray(raw) ? raw : (raw as Record<string, unknown>).objects;
+  if (!Array.isArray(rawObjects)) return null;
+
+  const objects = sanitizeGardenObjectArray(rawObjects);
+  const objRec = !Array.isArray(raw) && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+  const groundConfig =
+    objRec && 'groundConfig' in objRec
+      ? sanitizeGroundConfig(objRec.groundConfig, DEFAULT_GROUND_CONFIG)
+      : { ...DEFAULT_GROUND_CONFIG };
+  const groundTiles =
+    objRec && 'groundTiles' in objRec ? sanitizeGroundTiles(objRec.groundTiles) : {};
+  const backdropTone =
+    objRec && typeof objRec.backdropTone === 'number' && Number.isFinite(objRec.backdropTone)
+      ? Math.round(clampNum(objRec.backdropTone, 0, 100, DEFAULT_BACKDROP_TONE))
+      : DEFAULT_BACKDROP_TONE;
+  const timeOfDay =
+    objRec && (objRec.timeOfDay === 'day' || objRec.timeOfDay === 'evening' || objRec.timeOfDay === 'night')
+      ? objRec.timeOfDay
+      : undefined;
+  const wallColor =
+    objRec && typeof objRec.wallColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(objRec.wallColor)
+      ? objRec.wallColor
+      : undefined;
+  const showWall = objRec && typeof objRec.showWall === 'boolean' ? objRec.showWall : undefined;
+
+  return {
+    objects,
+    groundConfig,
+    groundTiles,
+    backdropTone,
+    timeOfDay,
+    wallColor,
+    showWall,
+  };
+}
+
+function getSavedDefaultPresetPayload(): GardenPresetPayload | null {
+  try {
+    const rawSaved = localStorage.getItem(DEFAULT_PRESET_STORAGE_KEY);
+    if (rawSaved) {
+      const parsed = parsePresetPayload(JSON.parse(rawSaved));
+      if (parsed) return parsed;
+    }
+  } catch {
+    // ignore invalid localStorage
+  }
+  return getBuiltinDefaultGarden();
+}
+
+function loadInitialObjects(): GardenObject[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        return sanitizeGardenObjectArray(parsed);
+      }
+    }
+  } catch {
+    // ignore invalid localStorage
+  }
+  return [];
+}
+
+function loadInitialSnapshot(): SceneSnapshot {
+  let hasStoredObjectsKey = false;
+  try {
+    hasStoredObjectsKey = localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    hasStoredObjectsKey = false;
+  }
+
+  if (!hasStoredObjectsKey) {
+    const preset = getSavedDefaultPresetPayload();
+    if (preset) {
+      return {
+        objects: preset.objects,
+        groundConfig: preset.groundConfig,
+        groundTiles: preset.groundTiles,
+      };
+    }
+    return {
+      objects: [],
+      groundConfig: { ...DEFAULT_GROUND_CONFIG },
+      groundTiles: {},
+    };
+  }
+
+  const objects = loadInitialObjects();
+  let groundConfig: GroundConfig = { ...DEFAULT_GROUND_CONFIG };
+  let groundTiles: Record<string, GroundTile> = {};
+  let backdropTone = DEFAULT_BACKDROP_TONE;
+
+  try {
+    const savedGround = localStorage.getItem(GROUND_STORAGE_KEY);
+    if (savedGround) {
+      const parsed = JSON.parse(savedGround);
+      if (parsed && typeof parsed === 'object') {
+        groundConfig = sanitizeGroundConfig((parsed as Record<string, unknown>).groundConfig, DEFAULT_GROUND_CONFIG);
+        groundTiles = sanitizeGroundTiles((parsed as Record<string, unknown>).groundTiles);
+        if ('backdropTone' in parsed) {
+          backdropTone = Math.round(clampNum((parsed as Record<string, unknown>).backdropTone, 0, 100, DEFAULT_BACKDROP_TONE));
+        }
+      }
+    }
+    // すでに配置されている現在データを初回ロード時に自動でデフォルト登録して保護する
+    if (
+      !localStorage.getItem(DEFAULT_PRESET_STORAGE_KEY) &&
+      (objects.length > 0 || Object.keys(groundTiles).length > 0)
+    ) {
+      const autoPreset: GardenPresetPayload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        objects,
+        groundConfig,
+        groundTiles,
+        backdropTone,
+        timeOfDay: 'day',
+        wallColor: '#87cefa',
+        showWall: true,
+      };
+      localStorage.setItem(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(autoPreset));
+    }
+  } catch {
+    // ignore invalid localStorage
+  }
+
+  return { objects, groundConfig, groundTiles };
+}
+
+function loadInitialBackdropTone(): number {
+  try {
+    const hasStoredObjectsKey = localStorage.getItem(STORAGE_KEY) !== null;
+    if (!hasStoredObjectsKey) {
+      const preset = getSavedDefaultPresetPayload();
+      if (preset && typeof preset.backdropTone === 'number') {
+        return preset.backdropTone;
+      }
+    }
+    const savedGround = localStorage.getItem(GROUND_STORAGE_KEY);
+    if (savedGround) {
+      const parsed = JSON.parse(savedGround);
+      if (parsed && typeof parsed === 'object' && 'backdropTone' in parsed) {
+        return Math.round(clampNum((parsed as Record<string, unknown>).backdropTone, 0, 100, DEFAULT_BACKDROP_TONE));
+      }
+    }
+  } catch {
+    // ignore invalid localStorage
+  }
+  return DEFAULT_BACKDROP_TONE;
+}
+
+function applyGroundBrushAt(
+  gx: number,
+  gz: number,
+  brushSize: BrushSize,
+  brushTool: BrushTool,
+  brushConfig: GroundConfig,
+  prevTiles: Record<string, GroundTile>
+): Record<string, GroundTile> {
+  const radius = Math.floor(brushSize / 2);
+  let nextTiles: Record<string, GroundTile> | null = null;
+
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      const tx = gx + dx;
+      const tz = gz + dz;
+      if (tx < -20 || tx > 19 || tz < -20 || tz > 19) continue;
+      const key = `${tx},${tz}`;
+      const existing = (nextTiles ?? prevTiles)[key];
+
+      if (brushTool === 'erase') {
+        if (existing) {
+          if (!nextTiles) nextTiles = { ...prevTiles };
+          delete nextTiles[key];
+        }
+      } else {
+        if (
+          !existing ||
+          existing.texture !== brushConfig.texture ||
+          existing.color !== brushConfig.color ||
+          Math.abs(existing.brightness - brushConfig.brightness) > 0.001
+        ) {
+          if (!nextTiles) nextTiles = { ...prevTiles };
+          nextTiles[key] = { ...brushConfig };
+        }
+      }
+    }
+  }
+
+  return nextTiles ?? prevTiles;
+}
+
+export default function App() {
+  const [history, dispatchHistory] = useReducer(historyReducer, undefined, () => ({
+    past: [],
+    present: loadInitialSnapshot(),
+    future: [],
+  }));
+  const present = history.present;
+  const objects = present.objects;
+  const groundConfig = present.groundConfig;
+  const groundTiles = present.groundTiles;
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [holdingObject, setHoldingObject] = useState<boolean>(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [placingType, setPlacingType] = useState<ObjType | null>(null);
+  const [hoverPoint, setHoverPoint] = useState<[number, number, number] | null>(null);
+
+  const [groundPaintMode, setGroundPaintMode] = useState<boolean>(false);
+  const [boxSelectMode, setBoxSelectMode] = useState<boolean>(false);
+  const [marqueeBox, setMarqueeBox] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+  const [brushTool, setBrushTool] = useState<BrushTool>('paint');
+  const [brushSize, setBrushSize] = useState<BrushSize>(1);
+  const [brushConfig, setBrushConfig] = useState<GroundConfig>({ ...DEFAULT_BRUSH_CONFIG });
+  const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
+
+  const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
+  const [autoHeightSnap, setAutoHeightSnap] = useState<boolean>(true);
+  const [continuousMode, setContinuousMode] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('3d');
+  const [presetTrigger, setPresetTrigger] = useState<number>(0);
+
+  const [sidebarPos, setSidebarPos] = useState<'right' | 'left'>('right');
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('objects');
+  const [activeTab, setActiveTab] = useState<ObjType | 'all'>('all');
+  const [collapsedGroups, setCollapsedGroups] = useState<Partial<Record<ObjType, boolean>>>({});
+  const [paletteWindowOpen, setPaletteWindowOpen] = useState<boolean>(true);
+  const [paletteWindowCollapsed, setPaletteWindowCollapsed] = useState<boolean>(false);
+  const [paletteWindowPos, setPaletteWindowPos] = useState<{ x: number; y: number }>({ x: 12, y: 46 });
+  const [timeOfDay, setTimeOfDay] = useState<'day' | 'evening' | 'night'>('day');
+  const [wallColor, setWallColor] = useState<string>('#87cefa');
+  const [showWall, setShowWall] = useState<boolean>(true);
+  const [backdropTone, setBackdropTone] = useState<number>(() => loadInitialBackdropTone());
+  const [snapCornerPoint, setSnapCornerPoint] = useState<[number, number] | null>(null);
+  const [dataMessage, setDataMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<'allClear' | 'newProject' | 'loadDefault' | null>(null);
+  const [hasSavedDefault, setHasSavedDefault] = useState<boolean>(() => {
+    if (getBuiltinDefaultGarden() !== null) return true;
+    try {
+      return Boolean(localStorage.getItem(DEFAULT_PRESET_STORAGE_KEY));
+    } catch {
+      return false;
+    }
+  });
+
+  const [studioMode, setStudioMode] = useState<StudioMode>('edit');
+  const [showcaseHideHud, setShowcaseHideHud] = useState<boolean>(false);
+  const [showcaseCameraMode, setShowcaseCameraMode] = useState<ShowcaseCameraMode>('orbitDrone');
+  const [droneConfig, setDroneConfig] = useState<DroneConfig>(() => ({ ...DEFAULT_DRONE_CONFIG }));
+  const [motionPlaying, setMotionPlaying] = useState<boolean>(true);
+  const [motionResetTick, setMotionResetTick] = useState<number>(0);
+  const [pickingRouteActorId, setPickingRouteActorId] = useState<string | null>(null);
+  const [showcaseActorId, setShowcaseActorId] = useState<string | null>(null);
+  const [bgmEnabled, setBgmEnabled] = useState<boolean>(false);
+  const [bgmSource, setBgmSource] = useState<BgmSource>('builtin');
+  const [bgmVolume, setBgmVolume] = useState<number>(0.55);
+  const [customBgm, setCustomBgm] = useState<{ name: string; url: string } | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const bgmFileInputRef = useRef<HTMLInputElement>(null);
+  const bgmEngineRef = useRef<JapaneseGardenBgmEngine | null>(null);
+  const customAudioRef = useRef<HTMLAudioElement | null>(null);
+  const customBgmUrlRef = useRef<string | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const sceneObjectsGroupRef = useRef<THREE.Group | null>(null);
+  const actorGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
+  const actorBodyRefs = useRef<Map<string, THREE.Group>>(new Map());
+  const cameraRef = useRef<THREE.Camera | null>(null);
+  const detectHeightRef = useRef<(x: number, z: number, excludeIds: Set<string>) => number>(() => 0);
+  const paletteDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const gestureSnapshotRef = useRef<SceneSnapshot | null>(null);
+  const pointerDownScreenRef = useRef<{ x: number; y: number } | null>(null);
+  const isPaintingGroundRef = useRef<boolean>(false);
+  const marqueeShiftRef = useRef<boolean>(false);
+  const marqueeRef = useRef<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
+  const pendingDragRef = useRef<{
+    anchorId: string;
+    startClientX: number;
+    startClientY: number;
+    activated: boolean;
+    narrowOnClick: boolean;
+    startGroundX: number | null;
+    startGroundZ: number | null;
+    bulkIds: string[];
+    origins: Map<string, [number, number, number]>;
+  } | null>(null);
+
+  const startPaletteDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      paletteDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: paletteWindowPos.x,
+        origY: paletteWindowPos.y,
+      };
+    },
+    [paletteWindowPos]
+  );
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const drag = paletteDragRef.current;
+      if (!drag) return;
+      const vp = viewportRef.current;
+      const maxX = vp ? Math.max(12, vp.clientWidth - 284) : 1000;
+      const maxY = vp ? Math.max(12, vp.clientHeight - 60) : 700;
+      const nx = Math.max(8, Math.min(maxX, drag.origX + (e.clientX - drag.startX)));
+      const ny = Math.max(8, Math.min(maxY, drag.origY + (e.clientY - drag.startY)));
+      setPaletteWindowPos({ x: nx, y: ny });
+    };
+    const onUp = () => {
+      paletteDragRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedObjects = useMemo(
+    () => objects.filter((o) => selectedIdSet.has(o.id)),
+    [objects, selectedIdSet]
+  );
+  const selectedObj = selectedObjects.length === 1 ? selectedObjects[0] : null;
+  const lockedCount = useMemo(() => objects.filter((o) => o.locked).length, [objects]);
+  const actorObjects = useMemo(() => objects.filter((o) => ACTOR_TYPES.has(o.type)), [objects]);
+  const actorIdSet = useMemo(() => new Set(actorObjects.map((a) => a.id)), [actorObjects]);
+  const selectedActor = useMemo(() => {
+    if (showcaseActorId && actorIdSet.has(showcaseActorId)) {
+      return actorObjects.find((a) => a.id === showcaseActorId) ?? null;
+    }
+    return actorObjects[0] ?? null;
+  }, [showcaseActorId, actorIdSet, actorObjects]);
+  const followTargetId = useMemo(() => {
+    if (droneConfig.followActorId && actorIdSet.has(droneConfig.followActorId)) {
+      return droneConfig.followActorId;
+    }
+    if (selectedActor) return selectedActor.id;
+    return actorObjects[0]?.id ?? null;
+  }, [droneConfig.followActorId, actorIdSet, selectedActor, actorObjects]);
+
+  const namakoCornerMap = useMemo(() => computeNamakoCornerMap(objects), [objects]);
+
+  const groundTileCount = useMemo(() => Object.keys(groundTiles).length, [groundTiles]);
+
+  // 種類ごとにグループ化
+  const groupedTypes = useMemo(() => {
+    const map = new Map<ObjType, GardenObject[]>();
+    for (const key of Object.keys(ITEM_NAMES) as ObjType[]) {
+      const list = objects.filter((o) => o.type === key);
+      if (list.length > 0) map.set(key, list);
+    }
+    return Array.from(map.entries());
+  }, [objects]);
+
+  // 選択中タブの種類が0件になったら「すべて」へ戻す
+  useEffect(() => {
+    if (activeTab !== 'all' && !objects.some((o) => o.type === activeTab)) {
+      setActiveTab('all');
+    }
+  }, [objects, activeTab]);
+
+  // オブジェクト選択時はその種類グループを自動展開
+  useEffect(() => {
+    if (!selectedObj) return;
+    setCollapsedGroups((prev) => (prev[selectedObj.type] ? { ...prev, [selectedObj.type]: false } : prev));
+  }, [selectedObj]);
+
+  useEffect(() => {
+    if (!dataMessage) return;
+    const timer = setTimeout(() => setDataMessage(null), 3500);
+    return () => clearTimeout(timer);
+  }, [dataMessage]);
+
+  // HUD・サイドバー表示切替時にキャンバスサイズを確実に再計算させる
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [showcaseHideHud, studioMode]);
+
+  // 鑑賞モード用BGMの再生・停止・音源切替制御
+  useEffect(() => {
+    if (!bgmEngineRef.current) {
+      bgmEngineRef.current = new JapaneseGardenBgmEngine();
+    }
+    const engine = bgmEngineRef.current;
+    const audio = customAudioRef.current;
+    const shouldPlay = studioMode === 'showcase' && bgmEnabled;
+
+    if (!shouldPlay) {
+      engine.stop();
+      if (audio) audio.pause();
+      return;
+    }
+
+    if (bgmSource === 'custom' && customBgm) {
+      engine.stop();
+      if (audio) {
+        if (audio.src !== customBgm.url) {
+          audio.src = customBgm.url;
+        }
+        audio.loop = true;
+        audio.volume = bgmVolume;
+        audio.play().catch(() => {
+          setDataMessage({ type: 'error', text: 'このブラウザでは選択した音声ファイルを再生できませんでした' });
+        });
+      }
+    } else {
+      if (audio) audio.pause();
+      engine.setVolume(bgmVolume);
+      void engine.start();
+    }
+  }, [studioMode, bgmEnabled, bgmSource, customBgm]);
+
+  useEffect(() => {
+    bgmEngineRef.current?.setVolume(bgmVolume);
+    if (customAudioRef.current) {
+      customAudioRef.current.volume = bgmVolume;
+    }
+  }, [bgmVolume]);
+
+  useEffect(() => {
+    return () => {
+      bgmEngineRef.current?.dispose();
+      bgmEngineRef.current = null;
+      if (customAudioRef.current) {
+        customAudioRef.current.pause();
+        customAudioRef.current.removeAttribute('src');
+        customAudioRef.current = null;
+      }
+      if (customBgmUrlRef.current) {
+        URL.revokeObjectURL(customBgmUrlRef.current);
+        customBgmUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleUploadBgmFile = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name)) {
+      setDataMessage({ type: 'error', text: '音声ファイル（MP3 / WAV / OGG / M4A 等）を選択してください' });
+      return;
+    }
+
+    if (!customAudioRef.current) {
+      customAudioRef.current = new Audio();
+    }
+    if (customBgmUrlRef.current) {
+      URL.revokeObjectURL(customBgmUrlRef.current);
+    }
+
+    const nextUrl = URL.createObjectURL(file);
+    customBgmUrlRef.current = nextUrl;
+    setCustomBgm({ name: file.name, url: nextUrl });
+    setBgmSource('custom');
+    setBgmEnabled(true);
+    setDataMessage({ type: 'success', text: `音楽データ読込: ${file.name}` });
+  }, []);
+
+  const clearCustomBgm = useCallback(() => {
+    if (customAudioRef.current) {
+      customAudioRef.current.pause();
+      customAudioRef.current.removeAttribute('src');
+    }
+    if (customBgmUrlRef.current) {
+      URL.revokeObjectURL(customBgmUrlRef.current);
+      customBgmUrlRef.current = null;
+    }
+    setCustomBgm(null);
+    setBgmSource('builtin');
+    setDataMessage({ type: 'success', text: '読込音源を解除しました' });
+  }, []);
+
+  const envSettings = {
+    day: {
+      fogColor: '#e0f7fa',
+      ambientIntensity: 0.3,
+      sunPosition: [15, 25, 10] as [number, number, number],
+      dirLightIntensity: 1.5,
+      dirLightColor: '#ffffff',
+      skyTurbidity: 0.5,
+      skyRayleigh: 1.2,
+      cloudOpacity: 0.6,
+      cloudColor: '#ffffff',
+    },
+    evening: {
+      fogColor: '#ffdbd4',
+      ambientIntensity: 0.15,
+      sunPosition: [20, 2, -15] as [number, number, number],
+      dirLightIntensity: 1.0,
+      dirLightColor: '#ffb3a1',
+      skyTurbidity: 6,
+      skyRayleigh: 3.5,
+      cloudOpacity: 0.5,
+      cloudColor: '#ffcbbd',
+    },
+    night: {
+      fogColor: '#080c14',
+      ambientIntensity: 0.05,
+      sunPosition: [0, -20, 0] as [number, number, number],
+      dirLightIntensity: 0.3,
+      dirLightColor: '#8ca8ff',
+      skyTurbidity: 0.1,
+      skyRayleigh: 0.1,
+      cloudOpacity: 0.2,
+      cloudColor: '#2a3a5b',
+    },
+  };
+
+  const currentEnv = envSettings[timeOfDay];
+  const groundMaterials = useMemo(() => getGroundMaterials(), []);
+  const groundMaterial = groundMaterials[groundConfig.texture].baseMaterial;
+  const backdropHex = useMemo(() => monotoneToneToHex(backdropTone), [backdropTone]);
+
+  // 地面全体の色調と明るさをマテリアルへ反映
+  useEffect(() => {
+    groundMaterial.color.set(groundConfig.color).multiplyScalar(groundConfig.brightness);
+    groundMaterial.needsUpdate = true;
+  }, [groundMaterial, groundConfig.color, groundConfig.brightness]);
+
+  // localStorage への自動保存
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(objects));
+        localStorage.setItem(GROUND_STORAGE_KEY, JSON.stringify({ groundConfig, groundTiles, backdropTone }));
+      } catch (e) {
+        console.warn('Failed to save to localStorage', e);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [objects, groundConfig, groundTiles, backdropTone]);
+
+  // カーソル表示制御
+  useEffect(() => {
+    if (draggingId) {
+      document.body.style.cursor = 'grabbing';
+    } else if (placingType || groundPaintMode || boxSelectMode) {
+      document.body.style.cursor = 'crosshair';
+    } else {
+      document.body.style.cursor = 'auto';
+    }
+  }, [draggingId, placingType, groundPaintMode, boxSelectMode]);
+
+  // ドラッグ・ブラシストローク終了時の履歴コミット（通常時は左クリック完了で自動解除）
+  const finishDragGesture = useCallback(
+    (keepTool = false) => {
+      const pending = pendingDragRef.current;
+      if (pending) {
+        pendingDragRef.current = null;
+        setHoldingObject(false);
+        if (!pending.activated) {
+          if (pending.narrowOnClick) {
+            setSelectedIds([pending.anchorId]);
+          }
+          setSnapCornerPoint(null);
+          return;
+        }
+      } else {
+        setHoldingObject(false);
+      }
+
+      const wasPaintingGround = isPaintingGroundRef.current;
+      if (draggingId) {
+        setDraggingId(null);
+      }
+      setSnapCornerPoint(null);
+      isPaintingGroundRef.current = false;
+      if (gestureSnapshotRef.current) {
+        dispatchHistory({ type: 'COMMIT_SNAPSHOT', snapshot: gestureSnapshotRef.current });
+        gestureSnapshotRef.current = null;
+      }
+      if (wasPaintingGround && !continuousMode && !keepTool) {
+        setGroundPaintMode(false);
+        setHoverCell(null);
+      }
+    },
+    [draggingId, continuousMode]
+  );
+
+  useEffect(() => {
+    const onWindowPointerUp = (e: PointerEvent) => {
+      if (pendingDragRef.current || draggingId || isPaintingGroundRef.current || gestureSnapshotRef.current) {
+        finishDragGesture(e.shiftKey);
+      }
+    };
+    window.addEventListener('pointerup', onWindowPointerUp);
+    return () => window.removeEventListener('pointerup', onWindowPointerUp);
+  }, [draggingId, finishDragGesture]);
+
+  // 範囲選択（マーキー矩形ドラッグ）のウィンドウ追跡
+  const completeMarqueeBox = useCallback(
+    (box: { startX: number; startY: number; curX: number; curY: number }) => {
+      const vp = viewportRef.current;
+      const cam = cameraRef.current;
+      if (!vp || !cam) return;
+
+      const minX = Math.min(box.startX, box.curX);
+      const maxX = Math.max(box.startX, box.curX);
+      const minY = Math.min(box.startY, box.curY);
+      const maxY = Math.max(box.startY, box.curY);
+
+      if (maxX - minX < 6 && maxY - minY < 6) return;
+
+      const width = vp.clientWidth;
+      const height = vp.clientHeight;
+      const proj = new THREE.Vector3();
+      const matchedIds: string[] = [];
+
+      for (const obj of objects) {
+        if (obj.locked) continue;
+        const sampleOffsets = [0.45, 0];
+        let matched = false;
+        for (const dy of sampleOffsets) {
+          proj.set(obj.position[0], obj.position[1] + dy, obj.position[2]);
+          proj.project(cam);
+          if (proj.z < -1 || proj.z > 1) continue;
+          const sx = (proj.x * 0.5 + 0.5) * width;
+          const sy = (-proj.y * 0.5 + 0.5) * height;
+          if (sx >= minX && sx <= maxX && sy >= minY && sy <= maxY) {
+            matched = true;
+            break;
+          }
+        }
+        if (matched) matchedIds.push(obj.id);
+      }
+
+      if (marqueeShiftRef.current) {
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...matchedIds])));
+      } else {
+        setSelectedIds(matchedIds);
+      }
+      setBoxSelectMode(false);
+    },
+    [objects]
+  );
+
+  useEffect(() => {
+    if (!marqueeBox) return;
+    const onMove = (e: PointerEvent) => {
+      const vp = viewportRef.current;
+      const cur = marqueeRef.current;
+      if (!vp || !cur) return;
+      const rect = vp.getBoundingClientRect();
+      const lx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const ly = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+      const next = { ...cur, curX: lx, curY: ly };
+      marqueeRef.current = next;
+      setMarqueeBox(next);
+    };
+    const onUp = () => {
+      const finalBox = marqueeRef.current;
+      marqueeRef.current = null;
+      setMarqueeBox(null);
+      if (finalBox) completeMarqueeBox(finalBox);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [marqueeBox !== null, completeMarqueeBox]);
+
+  // Undo / Redo / Delete / Lock 操作
+  const handleUndo = useCallback(() => {
+    pendingDragRef.current = null;
+    setHoldingObject(false);
+    setDraggingId(null);
+    isPaintingGroundRef.current = false;
+    dispatchHistory({ type: 'UNDO' });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    pendingDragRef.current = null;
+    setHoldingObject(false);
+    setDraggingId(null);
+    isPaintingGroundRef.current = false;
+    dispatchHistory({ type: 'REDO' });
+  }, []);
+
+  const deleteObject = useCallback(
+    (id: string) => {
+      const target = objects.find((o) => o.id === id);
+      if (!target || target.locked) return;
+      const nextObjects = objects.filter((o) => o.id !== id);
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+      setSelectedIds((prev) => prev.filter((sid) => sid !== id));
+      if (draggingId === id) setDraggingId(null);
+    },
+    [present, objects, draggingId]
+  );
+
+  const deleteSelectedObjects = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const deletableSet = new Set(
+      objects.filter((o) => selectedIdSet.has(o.id) && !o.locked).map((o) => o.id)
+    );
+    if (deletableSet.size === 0) {
+      setDataMessage({ type: 'error', text: '選択中のオブジェクトはロックされています' });
+      return;
+    }
+    const nextObjects = objects.filter((o) => !deletableSet.has(o.id));
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    setSelectedIds((prev) => prev.filter((id) => !deletableSet.has(id)));
+    if (draggingId && deletableSet.has(draggingId)) setDraggingId(null);
+  }, [present, objects, selectedIds.length, selectedIdSet, draggingId]);
+
+  const executeAllClear = useCallback(() => {
+    dispatchHistory({
+      type: 'COMMIT',
+      next: {
+        objects: [],
+        groundConfig: { ...DEFAULT_GROUND_CONFIG },
+        groundTiles: {},
+      },
+    });
+    setSelectedIds([]);
+    setDraggingId(null);
+    setHoldingObject(false);
+    pendingDragRef.current = null;
+    setPlacingType(null);
+    setHoverPoint(null);
+    setGroundPaintMode(false);
+    setHoverCell(null);
+    setBoxSelectMode(false);
+    setMarqueeBox(null);
+    marqueeRef.current = null;
+    setPickingRouteActorId(null);
+    setShowcaseActorId(null);
+    setConfirmDialog(null);
+    setDataMessage({ type: 'success', text: 'すべて消去しました（Ctrl+Zで元に戻せます）' });
+  }, []);
+
+  const executeNewProject = useCallback(() => {
+    dispatchHistory({
+      type: 'COMMIT',
+      next: {
+        objects: [],
+        groundConfig: { ...DEFAULT_GROUND_CONFIG },
+        groundTiles: {},
+      },
+    });
+    setStudioMode('edit');
+    setShowcaseHideHud(false);
+    setSelectedIds([]);
+    setDraggingId(null);
+    setHoldingObject(false);
+    pendingDragRef.current = null;
+    setPlacingType(null);
+    setHoverPoint(null);
+    setGroundPaintMode(false);
+    setHoverCell(null);
+    setBoxSelectMode(false);
+    setMarqueeBox(null);
+    marqueeRef.current = null;
+    setPickingRouteActorId(null);
+    setShowcaseActorId(null);
+    setTimeOfDay('day');
+    setWallColor('#87cefa');
+    setShowWall(true);
+    setBackdropTone(DEFAULT_BACKDROP_TONE);
+    setConfirmDialog(null);
+    setDataMessage({ type: 'success', text: '新規プロジェクト（何もない状態）を開始しました' });
+  }, []);
+
+  const saveCurrentAsDefault = useCallback(() => {
+    try {
+      const payload: GardenPresetPayload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        objects,
+        groundConfig,
+        groundTiles,
+        backdropTone,
+        timeOfDay,
+        wallColor,
+        showWall,
+      };
+      localStorage.setItem(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(payload));
+      setHasSavedDefault(true);
+      setDataMessage({
+        type: 'success',
+        text: `現在の配置をデフォルト保存しました（${objects.length}件）`,
+      });
+    } catch {
+      setDataMessage({ type: 'error', text: 'デフォルトの保存に失敗しました' });
+    }
+  }, [objects, groundConfig, groundTiles, backdropTone, timeOfDay, wallColor, showWall]);
+
+  const executeLoadDefault = useCallback(() => {
+    const preset = getSavedDefaultPresetPayload();
+    if (!preset) {
+      setConfirmDialog(null);
+      setDataMessage({ type: 'error', text: '保存済みのデフォルトデータが見つかりません' });
+      return;
+    }
+    dispatchHistory({
+      type: 'COMMIT',
+      next: {
+        objects: preset.objects,
+        groundConfig: preset.groundConfig,
+        groundTiles: preset.groundTiles,
+      },
+    });
+    setSelectedIds([]);
+    setDraggingId(null);
+    setHoldingObject(false);
+    pendingDragRef.current = null;
+    setPlacingType(null);
+    setHoverPoint(null);
+    setGroundPaintMode(false);
+    setHoverCell(null);
+    setBoxSelectMode(false);
+    setMarqueeBox(null);
+    marqueeRef.current = null;
+    setPickingRouteActorId(null);
+    setShowcaseActorId(null);
+    if (typeof preset.backdropTone === 'number') setBackdropTone(preset.backdropTone);
+    if (preset.timeOfDay) setTimeOfDay(preset.timeOfDay);
+    if (preset.wallColor) setWallColor(preset.wallColor);
+    if (typeof preset.showWall === 'boolean') setShowWall(preset.showWall);
+    setConfirmDialog(null);
+    setDataMessage({
+      type: 'success',
+      text: `デフォルト庭園を読み込みました（${preset.objects.length}件）`,
+    });
+  }, []);
+
+  const handleAllClearClick = useCallback(() => {
+    if (objects.length === 0 && Object.keys(groundTiles).length === 0) return;
+    setConfirmDialog('allClear');
+  }, [objects.length, groundTiles]);
+
+  const handleNewProjectClick = useCallback(() => {
+    if (objects.length === 0 && Object.keys(groundTiles).length === 0) {
+      executeNewProject();
+      return;
+    }
+    setConfirmDialog('newProject');
+  }, [objects.length, groundTiles, executeNewProject]);
+
+  const handleLoadDefaultClick = useCallback(() => {
+    const preset = getSavedDefaultPresetPayload();
+    if (!preset) {
+      setDataMessage({ type: 'error', text: '先に「デフォルト保存」で基準となる配置を登録してください' });
+      return;
+    }
+    if (objects.length === 0 && Object.keys(groundTiles).length === 0) {
+      executeLoadDefault();
+      return;
+    }
+    setConfirmDialog('loadDefault');
+  }, [objects.length, groundTiles, executeLoadDefault]);
+
+  const duplicateObject = useCallback(
+    (obj: GardenObject) => {
+      const newObj: GardenObject = {
+        ...obj,
+        id: Math.random().toString(36).substring(2, 9),
+        position: [obj.position[0] + 0.5, obj.position[1], obj.position[2] + 0.5],
+        locked: undefined,
+      };
+      delete newObj.locked;
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, newObj] } });
+      setSelectedIds([newObj.id]);
+    },
+    [present, objects]
+  );
+
+  const duplicateSelectedObjects = useCallback(() => {
+    if (selectedObjects.length === 0) return;
+    const copies: GardenObject[] = selectedObjects.map((obj) => {
+      const copy: GardenObject = {
+        ...obj,
+        id: Math.random().toString(36).substring(2, 9),
+        position: [obj.position[0] + 0.8, obj.position[1], obj.position[2] + 0.8],
+      };
+      delete copy.locked;
+      return copy;
+    });
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, ...copies] } });
+    setSelectedIds(copies.map((c) => c.id));
+  }, [present, objects, selectedObjects]);
+
+  const toggleLockObjects = useCallback(
+    (ids: string[], forceLock?: boolean) => {
+      if (ids.length === 0) return;
+      const targetSet = new Set(ids);
+      const nextObjects = objects.map((o) => {
+        if (!targetSet.has(o.id)) return o;
+        const nextLocked = forceLock !== undefined ? forceLock : !o.locked;
+        if (nextLocked) {
+          return { ...o, locked: true };
+        }
+        const clone = { ...o };
+        delete clone.locked;
+        return clone;
+      });
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    },
+    [present, objects]
+  );
+
+  const lockAllExceptSelected = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    let newlyLocked = 0;
+    const nextObjects = objects.map((o) => {
+      if (selectedIdSet.has(o.id)) return o;
+      if (!o.locked) newlyLocked++;
+      return { ...o, locked: true };
+    });
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    setDataMessage({
+      type: 'success',
+      text: newlyLocked > 0 ? `選択中以外（${newlyLocked}件）をロックしました` : '選択中以外はすでにロック済みです',
+    });
+  }, [present, objects, selectedIds.length, selectedIdSet]);
+
+  const lockAllObjects = useCallback(() => {
+    if (objects.length === 0) return;
+    let newlyLocked = 0;
+    const nextObjects = objects.map((o) => {
+      if (o.locked) return o;
+      newlyLocked++;
+      return { ...o, locked: true };
+    });
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    setDraggingId(null);
+    setHoldingObject(false);
+    pendingDragRef.current = null;
+    setDataMessage({
+      type: 'success',
+      text: newlyLocked > 0 ? `全オブジェクト（${newlyLocked}件）をロックしました` : 'すべてすでにロック済みです',
+    });
+  }, [present, objects]);
+
+  const unlockAllObjects = useCallback(() => {
+    if (lockedCount === 0) return;
+    const nextObjects = objects.map((o) => {
+      if (!o.locked) return o;
+      const clone = { ...o };
+      delete clone.locked;
+      return clone;
+    });
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    setDataMessage({ type: 'success', text: `ロックを全解除しました（${lockedCount}件）` });
+  }, [present, objects, lockedCount]);
+
+  // === モーション設定・モード切替ヘルパー ===
+  const switchStudioMode = useCallback(
+    (nextMode: StudioMode) => {
+      if (nextMode === studioMode) return;
+      if (nextMode === 'showcase') {
+        setPlacingType(null);
+        setHoverPoint(null);
+        setGroundPaintMode(false);
+        setHoverCell(null);
+        setBoxSelectMode(false);
+        setMarqueeBox(null);
+        marqueeRef.current = null;
+        pendingDragRef.current = null;
+        setDraggingId(null);
+        setHoldingObject(false);
+        setPickingRouteActorId(null);
+        setShowcaseHideHud(false);
+        if (selectedObj && ACTOR_TYPES.has(selectedObj.type)) {
+          setShowcaseActorId(selectedObj.id);
+        } else if (!showcaseActorId || !actorIdSet.has(showcaseActorId)) {
+          const firstActor = objects.find((o) => ACTOR_TYPES.has(o.type));
+          if (firstActor) setShowcaseActorId(firstActor.id);
+        }
+      } else {
+        setShowcaseHideHud(false);
+        setPickingRouteActorId(null);
+      }
+      setStudioMode(nextMode);
+    },
+    [studioMode, selectedObj, objects, showcaseActorId, actorIdSet]
+  );
+
+  const updateActorMotion = useCallback(
+    (actorId: string, updater: (prev: ObjectMotionConfig, actor: GardenObject) => ObjectMotionConfig) => {
+      const nextObjects = objects.map((o) => {
+        if (o.id !== actorId || !ACTOR_TYPES.has(o.type)) return o;
+        const base = o.motion ?? getDefaultMotionForType(o.type);
+        const updated = updater(base, o);
+        return { ...o, motion: updated };
+      });
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    },
+    [present, objects]
+  );
+
+  const setActorMotionKind = useCallback(
+    (actorId: string, kind: MotionKind) => {
+      updateActorMotion(actorId, (prev, actor) => {
+        const next: ObjectMotionConfig = { ...prev, kind };
+        if (kind === 'route' && next.waypoints.length === 0) {
+          next.waypoints = [[Math.round(actor.position[0] * 10) / 10, Math.round(actor.position[2] * 10) / 10]];
+        }
+        return next;
+      });
+      if (kind !== 'route') {
+        setPickingRouteActorId((cur) => (cur === actorId ? null : cur));
+      }
+    },
+    [updateActorMotion]
+  );
+
+  const addActorWaypoint = useCallback(
+    (actorId: string, wx: number, wz: number) => {
+      const cx = Math.round(Math.max(-19, Math.min(19, wx)) * 10) / 10;
+      const cz = Math.round(Math.max(-19, Math.min(19, wz)) * 10) / 10;
+      updateActorMotion(actorId, (prev, actor) => {
+        const baseWps: [number, number][] =
+          prev.waypoints.length === 0
+            ? [[Math.round(actor.position[0] * 10) / 10, Math.round(actor.position[2] * 10) / 10]]
+            : prev.waypoints;
+        const nextWaypoints: [number, number][] = [...baseWps, [cx, cz] as [number, number]].slice(0, 24);
+        return {
+          ...prev,
+          kind: 'route',
+          waypoints: nextWaypoints,
+        };
+      });
+    },
+    [updateActorMotion]
+  );
+
+  const enablePatrolForUnsetActors = useCallback(() => {
+    let changed = 0;
+    const nextObjects = objects.map((o) => {
+      if (!ACTOR_TYPES.has(o.type)) return o;
+      if (o.motion && o.motion.kind !== 'none') return o;
+      changed++;
+      return { ...o, motion: getDefaultMotionForType(o.type, 'patrol') };
+    });
+    if (changed === 0) {
+      setDataMessage({ type: 'success', text: 'すべての人物・馬にすでに動きが設定されています' });
+      return;
+    }
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    setMotionPlaying(true);
+    setDataMessage({ type: 'success', text: `${changed}体の人物・馬に自動巡回を設定しました` });
+  }, [present, objects]);
+
+  const stopAllActorsMotion = useCallback(() => {
+    let changed = 0;
+    const nextObjects = objects.map((o) => {
+      if (!ACTOR_TYPES.has(o.type) || !o.motion || o.motion.kind === 'none') return o;
+      changed++;
+      return { ...o, motion: { ...o.motion, kind: 'none' as MotionKind } };
+    });
+    if (changed > 0) {
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    }
+    setPickingRouteActorId(null);
+    setMotionResetTick((t) => t + 1);
+    setDataMessage({ type: 'success', text: '人物・馬の自律移動をすべて静止にしました' });
+  }, [present, objects]);
+
+  const adjustSelectedHeight = useCallback(
+    (deltaY: number | 'zero') => {
+      const movableSet = new Set(
+        objects.filter((o) => selectedIdSet.has(o.id) && !o.locked).map((o) => o.id)
+      );
+      if (movableSet.size === 0) return;
+      const nextObjects = objects.map((o) => {
+        if (!movableSet.has(o.id)) return o;
+        const nextY =
+          deltaY === 'zero'
+            ? 0
+            : Math.round(Math.max(-1.0, Math.min(8.0, o.position[1] + deltaY)) * 100) / 100;
+        return { ...o, position: [o.position[0], nextY, o.position[2]] as [number, number, number] };
+      });
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    },
+    [present, objects, selectedIdSet]
+  );
+
+  const snapSelectedToSurface = useCallback(() => {
+    const movableSet = new Set(
+      objects.filter((o) => selectedIdSet.has(o.id) && !o.locked).map((o) => o.id)
+    );
+    if (movableSet.size === 0) return;
+    const nextObjects = objects.map((o) => {
+      if (!movableSet.has(o.id)) return o;
+      const surfaceY = detectHeightRef.current(o.position[0], o.position[2], movableSet);
+      return { ...o, position: [o.position[0], surfaceY, o.position[2]] as [number, number, number] };
+    });
+    dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+  }, [present, objects, selectedIdSet]);
+
+  const rotateSelectedGroup = useCallback(
+    (deltaDeg: number) => {
+      const movables = objects.filter((o) => selectedIdSet.has(o.id) && !o.locked);
+      if (movables.length === 0) return;
+      const movableSet = new Set(movables.map((o) => o.id));
+      const cx = movables.reduce((acc, o) => acc + o.position[0], 0) / movables.length;
+      const cz = movables.reduce((acc, o) => acc + o.position[2], 0) / movables.length;
+      const rad = (deltaDeg * Math.PI) / 180;
+      const cosA = Math.cos(rad);
+      const sinA = Math.sin(rad);
+
+      const nextObjects = objects.map((o) => {
+        if (!movableSet.has(o.id)) return o;
+        const dx = o.position[0] - cx;
+        const dz = o.position[2] - cz;
+        // Three.js の Y軸正回転は (x*cos + z*sin, -x*sin + z*cos)
+        const rx = cx + dx * cosA + dz * sinA;
+        const rz = cz - dx * sinA + dz * cosA;
+        return {
+          ...o,
+          position: [Math.round(rx * 100) / 100, o.position[1], Math.round(rz * 100) / 100] as [
+            number,
+            number,
+            number,
+          ],
+          rotation: [o.rotation[0], o.rotation[1] + rad, o.rotation[2]] as [number, number, number],
+        };
+      });
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
+    },
+    [present, objects, selectedIdSet]
+  );
+
+  // 指定座標へオブジェクトを配置
+  const placeObjectAt = useCallback(
+    (type: ObjType, x: number, z: number) => {
+      const clampedX = Math.max(-19.5, Math.min(19.5, x));
+      const clampedZ = Math.max(-19.5, Math.min(19.5, z));
+      const snappedX = snapToGrid ? Math.round(clampedX * 2) / 2 : clampedX;
+      const snappedZ = snapToGrid ? Math.round(clampedZ * 2) / 2 : clampedZ;
+      const baseScale = type === 'hill' ? 1.5 : type === 'river' ? 1.2 : 1.0;
+      const detectedY =
+        autoHeightSnap && AUTO_CLIMB_TYPES.has(type)
+          ? detectHeightRef.current(snappedX, snappedZ, EMPTY_ID_SET)
+          : 0;
+
+      const newObj: GardenObject = {
+        id: Math.random().toString(36).substring(2, 9),
+        type,
+        position: [snappedX, detectedY, snappedZ],
+        rotation: [0, 0, 0],
+        scale: baseScale,
+        heightScale: 1.0,
+        ...(type === 'namakoWall' ? { length: 4.0 } : {}),
+      };
+      dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, newObj] } });
+      setSelectedIds([newObj.id]);
+    },
+    [present, objects, snapToGrid, autoHeightSnap]
+  );
+
+  // 地面全体の設定変更（即時コミット）
+  const commitGroundConfig = useCallback(
+    (patch: Partial<GroundConfig>) => {
+      dispatchHistory({
+        type: 'COMMIT',
+        next: {
+          ...present,
+          groundConfig: { ...present.groundConfig, ...patch },
+        },
+      });
+    },
+    [present]
+  );
+
+  const resetGroundConfig = useCallback(() => {
+    dispatchHistory({
+      type: 'COMMIT',
+      next: { ...present, groundConfig: { ...DEFAULT_GROUND_CONFIG } },
+    });
+  }, [present]);
+
+  const clearAllGroundTiles = useCallback(() => {
+    if (groundTileCount === 0) return;
+    dispatchHistory({
+      type: 'COMMIT',
+      next: { ...present, groundTiles: {} },
+    });
+  }, [present, groundTileCount]);
+
+  // Undoで消えたIDの選択を自動解除
+  useEffect(() => {
+    if (selectedIds.length === 0) return;
+    const validIds = new Set(objects.map((o) => o.id));
+    const filtered = selectedIds.filter((id) => validIds.has(id));
+    if (filtered.length !== selectedIds.length) {
+      setSelectedIds(filtered);
+    }
+  }, [objects, selectedIds]);
+
+  // キーボードショートカット (Ctrl+Z, Ctrl+Y, Delete/Backspace, Escape, H, Space)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (confirmDialog) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setConfirmDialog(null);
+        }
+        return;
+      }
+
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' && (e.target as HTMLInputElement).type === 'text') return;
+
+      if (studioMode === 'showcase') {
+        if (e.key.toLowerCase() === 'h') {
+          e.preventDefault();
+          setShowcaseHideHud((h) => !h);
+          return;
+        }
+        if (e.key === ' ') {
+          e.preventDefault();
+          setMotionPlaying((p) => !p);
+          return;
+        }
+        if (e.key === 'Escape') {
+          if (pickingRouteActorId) {
+            setPickingRouteActorId(null);
+          } else if (showcaseHideHud) {
+            setShowcaseHideHud(false);
+          }
+          return;
+        }
+        return;
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedIds.length > 0 && !groundPaintMode) {
+          e.preventDefault();
+          deleteSelectedObjects();
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (groundPaintMode) {
+          setGroundPaintMode(false);
+          setHoverCell(null);
+        } else if (boxSelectMode) {
+          setBoxSelectMode(false);
+          marqueeRef.current = null;
+          setMarqueeBox(null);
+        } else if (placingType) {
+          setPlacingType(null);
+          setHoverPoint(null);
+        } else if (selectedIds.length > 0) {
+          setSelectedIds([]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    confirmDialog,
+    handleUndo,
+    handleRedo,
+    deleteSelectedObjects,
+    selectedIds.length,
+    placingType,
+    groundPaintMode,
+    boxSelectMode,
+    studioMode,
+    pickingRouteActorId,
+    showcaseHideHud,
+  ]);
+
+  const switchViewMode = (mode: ViewMode) => {
+    setViewMode(mode);
+    setPresetTrigger((c) => c + 1);
+  };
+
+  const togglePlaceType = (type: ObjType) => {
+    setGroundPaintMode(false);
+    setHoverCell(null);
+    setBoxSelectMode(false);
+    setPlacingType((prev) => {
+      const next = prev === type ? null : type;
+      if (!next) setHoverPoint(null);
+      return next;
+    });
+  };
+
+  const toggleGroundPaintMode = () => {
+    setPlacingType(null);
+    setHoverPoint(null);
+    setBoxSelectMode(false);
+    setGroundPaintMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setSidebarTab('ground');
+      } else {
+        setHoverCell(null);
+      }
+      return next;
+    });
+  };
+
+  const toggleBoxSelectMode = () => {
+    setPlacingType(null);
+    setHoverPoint(null);
+    setGroundPaintMode(false);
+    setHoverCell(null);
+    setBoxSelectMode((prev) => !prev);
+  };
+
+  const takePhoto = () => {
+    const canvas = document.querySelector('canvas');
+    if (canvas) {
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'solid-garden.png';
+      a.click();
+    }
+  };
+
+  const exportData = () => {
+    try {
+      const payload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        objects,
+        groundConfig,
+        groundTiles,
+        backdropTone,
+        timeOfDay,
+        wallColor,
+        showWall,
+      };
+      const json = JSON.stringify(payload, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      a.href = url;
+      a.download = `solid-garden-${stamp}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setDataMessage({ type: 'success', text: `エクスポート完了（${objects.length}件）` });
+    } catch {
+      setDataMessage({ type: 'error', text: 'エクスポートに失敗しました' });
+    }
+  };
+
+  const importData = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const raw = JSON.parse(String(reader.result));
+        const rawObjects = Array.isArray(raw) ? raw : raw?.objects;
+
+        if (!Array.isArray(rawObjects)) {
+          setDataMessage({ type: 'error', text: '無効なデータ形式です（objects配列が見つかりません）' });
+          return;
+        }
+
+        const validTypes = Object.keys(ITEM_NAMES) as ObjType[];
+        const isNumTuple3 = (val: unknown): val is [number, number, number] =>
+          Array.isArray(val) && val.length === 3 && val.every((n) => typeof n === 'number' && Number.isFinite(n));
+        const seenIds = new Set<string>();
+
+        const sanitizedObjects: GardenObject[] = rawObjects
+          .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+          .filter((item) => typeof item.type === 'string' && validTypes.includes(item.type as ObjType))
+          .map((item) => {
+            const scaleVal = typeof item.scale === 'number' && Number.isFinite(item.scale) && item.scale > 0 ? item.scale : 1.0;
+            const heightScaleVal = typeof item.heightScale === 'number' && Number.isFinite(item.heightScale) && item.heightScale > 0 ? item.heightScale : 1.0;
+            let objId = typeof item.id === 'string' && item.id.trim() ? item.id : Math.random().toString(36).substring(2, 9);
+            while (seenIds.has(objId)) {
+              objId = Math.random().toString(36).substring(2, 9);
+            }
+            seenIds.add(objId);
+            const lengthVal =
+              item.type === 'namakoWall'
+                ? typeof item.length === 'number' && Number.isFinite(item.length)
+                  ? Math.max(2.0, Math.min(24.0, item.length))
+                  : 2.4
+                : undefined;
+            const rawPos = isNumTuple3(item.position) ? item.position : [0, 0, 0];
+            const cleanMotion = sanitizeObjectMotion(item.motion, item.type as ObjType);
+            return {
+              id: objId,
+              type: item.type as ObjType,
+              position: [
+                clampNum(rawPos[0], -25, 25, 0),
+                clampNum(rawPos[1], -2.0, 12.0, 0),
+                clampNum(rawPos[2], -25, 25, 0),
+              ] as [number, number, number],
+              rotation: isNumTuple3(item.rotation) ? item.rotation : [0, 0, 0],
+              scale: scaleVal,
+              heightScale: heightScaleVal,
+              ...(lengthVal !== undefined ? { length: lengthVal } : {}),
+              ...(item.locked === true ? { locked: true } : {}),
+              ...(cleanMotion ? { motion: cleanMotion } : {}),
+            };
+          });
+
+        if (rawObjects.length > 0 && sanitizedObjects.length === 0) {
+          setDataMessage({ type: 'error', text: '読み込めるオブジェクトが含まれていません' });
+          return;
+        }
+
+        const nextGroundConfig =
+          !Array.isArray(raw) && raw && typeof raw === 'object' && 'groundConfig' in raw
+            ? sanitizeGroundConfig(raw.groundConfig, DEFAULT_GROUND_CONFIG)
+            : { ...DEFAULT_GROUND_CONFIG };
+        const nextGroundTiles =
+          !Array.isArray(raw) && raw && typeof raw === 'object' && 'groundTiles' in raw
+            ? sanitizeGroundTiles(raw.groundTiles)
+            : {};
+
+        dispatchHistory({
+          type: 'COMMIT',
+          next: {
+            objects: sanitizedObjects,
+            groundConfig: nextGroundConfig,
+            groundTiles: nextGroundTiles,
+          },
+        });
+        setSelectedIds([]);
+        setDraggingId(null);
+        setHoldingObject(false);
+        pendingDragRef.current = null;
+
+        if (!Array.isArray(raw) && raw && typeof raw === 'object') {
+          if (raw.timeOfDay === 'day' || raw.timeOfDay === 'evening' || raw.timeOfDay === 'night') {
+            setTimeOfDay(raw.timeOfDay);
+          }
+          if (typeof raw.wallColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.wallColor)) {
+            setWallColor(raw.wallColor);
+          }
+          if (typeof raw.showWall === 'boolean') {
+            setShowWall(raw.showWall);
+          }
+          if (typeof raw.backdropTone === 'number' && Number.isFinite(raw.backdropTone)) {
+            setBackdropTone(Math.round(clampNum(raw.backdropTone, 0, 100, DEFAULT_BACKDROP_TONE)));
+          }
+        }
+
+        setDataMessage({ type: 'success', text: `インポート完了（${sanitizedObjects.length}件）` });
+      } catch {
+        setDataMessage({ type: 'error', text: 'JSONファイルの読み込みに失敗しました' });
+      }
+    };
+    reader.onerror = () => {
+      setDataMessage({ type: 'error', text: 'ファイルの読み取りに失敗しました' });
+    };
+    reader.readAsText(file);
+  };
+
+  // 共通のインダストリアル・ボタンクラス生成
+  const moduleBtn = (active: boolean) =>
+    `flex items-center gap-1.5 px-2.5 h-7 text-[11px] font-medium tracking-wide rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+      active
+        ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
+        : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#e4e6eb] border-[#2e323b] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
+    }`;
+
+  return (
+    <div className="w-full h-screen bg-[#0e0f12] text-[#dcdfe4] flex flex-col font-sans overflow-hidden select-none">
+      {/* === インダストリアル・トップコンソール（鑑賞全画面時は非表示） === */}
+      {!(studioMode === 'showcase' && showcaseHideHud) && (
+      <header className="bg-[#131418] border-b border-[#282b33] shrink-0">
+        {/* 上段: ブランド / モード切替 / 視点切替 / 環境 / 記録 */}
+        <div className="px-3 h-11 border-b border-[#20232a] flex items-center justify-between gap-4 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="w-6 h-6 bg-[#1d2026] border border-[#3a3f4a] rounded-[2px] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <div className="w-2.5 h-2.5 bg-[#d97706]" />
+            </div>
+            <h1 className="text-[12px] font-bold text-[#e6e8ec] tracking-[0.14em] whitespace-nowrap">
+              SOLID JAPAN GARDEN STUDIO
+            </h1>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* モード切替: 設計・配置 ↔ 鑑賞・モーション */}
+            <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5">
+              <button
+                onClick={() => switchStudioMode('edit')}
+                className={moduleBtn(studioMode === 'edit')}
+                title="庭園のオブジェクト配置・地形カスタマイズ"
+              >
+                <MousePointer2 size={12} /> 設計・配置
+              </button>
+              <button
+                onClick={() => switchStudioMode('showcase')}
+                className={moduleBtn(studioMode === 'showcase')}
+                title="ドローンカメラ＆キャラクター自律移動の鑑賞モード"
+              >
+                <Video size={12} /> 鑑賞・モーション
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* プロジェクト・デフォルト操作 */}
+            <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5">
+              <button
+                onClick={handleNewProjectClick}
+                className={moduleBtn(false)}
+                title="何もない状態から新しく庭園を作成（新規プロジェクト）"
+              >
+                <FilePlus2 size={12} /> 新規プロジェクト
+              </button>
+              <button
+                onClick={handleLoadDefaultClick}
+                disabled={!hasSavedDefault}
+                className={`${moduleBtn(false)} disabled:opacity-35 disabled:pointer-events-none`}
+                title="デフォルトとして登録された庭園を読み込む"
+              >
+                <RotateCcw size={12} /> デフォルト読込
+              </button>
+              <button
+                onClick={saveCurrentAsDefault}
+                className={moduleBtn(false)}
+                title="現在配置している庭園をデフォルトとして保存"
+              >
+                <Save size={12} /> デフォルト保存
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* カメラ視点切替（編集モード時表示） */}
+            {studioMode === 'edit' && (
+            <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5">
+              <button
+                onClick={() => switchViewMode('top')}
+                className={moduleBtn(viewMode === 'top')}
+                title="真上から全体を見て配置（マップ視点）"
+              >
+                <MapIcon size={12} /> 真上マップ
+              </button>
+              <button
+                onClick={() => switchViewMode('3d')}
+                className={moduleBtn(viewMode === '3d')}
+                title="立体俯瞰ビュー（3D視点）"
+              >
+                <Box size={12} /> 3D立体
+              </button>
+              <button
+                onClick={() => switchViewMode('street')}
+                className={moduleBtn(viewMode === 'street')}
+                title="地上からの目線ビュー（ストリート視点）"
+              >
+                <Eye size={12} /> 地上目線
+              </button>
+            </div>
+            )}
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* 時間帯切替 */}
+            <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5">
+              <button onClick={() => setTimeOfDay('day')} className={moduleBtn(timeOfDay === 'day')} title="昼">
+                <Sun size={12} /> 昼
+              </button>
+              <button onClick={() => setTimeOfDay('evening')} className={moduleBtn(timeOfDay === 'evening')} title="夕方">
+                <Sunset size={12} /> 夕
+              </button>
+              <button onClick={() => setTimeOfDay('night')} className={moduleBtn(timeOfDay === 'night')} title="夜">
+                <Moon size={12} /> 夜
+              </button>
+            </div>
+
+            {/* 壁枠スイッチ */}
+            <div className="flex items-center bg-[#181a1f] px-2.5 h-7 rounded-[2px] border border-[#2c3038] gap-2">
+              <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={showWall}
+                  onChange={(e) => setShowWall(e.target.checked)}
+                  className="accent-[#d97706] w-3.5 h-3.5 rounded-[1px] cursor-pointer"
+                />
+                <span className="text-[11px] font-medium text-[#b5bac4]">壁枠</span>
+              </label>
+              <div className="w-px h-3.5 bg-[#2c3038]" />
+              <input
+                type="color"
+                value={wallColor}
+                onChange={(e) => setWallColor(e.target.value)}
+                disabled={!showWall}
+                className="w-4 h-4 rounded-[1px] cursor-pointer border border-[#3a3f4a] bg-transparent disabled:opacity-30"
+              />
+            </div>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* 撮影・データ入出力 */}
+            <div className="flex items-center gap-1">
+              <button onClick={takePhoto} className={moduleBtn(false)} title="写真に撮る">
+                <Camera size={12} /> 写真
+              </button>
+              <button onClick={exportData} className={moduleBtn(false)} title="現在の状態をJSONで書き出す">
+                <Download size={12} /> 書出
+              </button>
+              <button onClick={() => fileInputRef.current?.click()} className={moduleBtn(false)} title="JSONファイルから状態を復元">
+                <Upload size={12} /> 読込
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={importData}
+                className="hidden"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 下段: 設計モード時のみ編集ツールバー表示 */}
+        {studioMode === 'edit' && (
+        <div className="px-3 h-10 bg-[#101215] flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* 選択モード / 範囲選択 / 地面ペイント / 吸着 / 段差乗せ / 連続 */}
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => {
+                  setPlacingType(null);
+                  setHoverPoint(null);
+                  setGroundPaintMode(false);
+                  setHoverCell(null);
+                  setBoxSelectMode(false);
+                }}
+                className={moduleBtn(placingType === null && !groundPaintMode && !boxSelectMode)}
+                title="配置済みオブジェクトの選択・移動 (Esc)"
+              >
+                <MousePointer2 size={12} /> 選択・移動
+              </button>
+              <button
+                onClick={toggleBoxSelectMode}
+                className={moduleBtn(boxSelectMode)}
+                title="左ドラッグの枠線で複数オブジェクトを一括選択（Shift追加対応）"
+              >
+                <Scan size={12} /> 範囲選択
+              </button>
+              <button
+                onClick={toggleGroundPaintMode}
+                className={moduleBtn(groundPaintMode)}
+                title="地面の質感や色調を部分的に塗り分ける"
+              >
+                <Paintbrush size={12} /> 地面ペイント
+              </button>
+              <button
+                onClick={() => setSnapToGrid((s) => !s)}
+                className={moduleBtn(snapToGrid)}
+                title="0.5m単位でグリッド位置に吸着"
+              >
+                <Magnet size={12} /> 吸着
+              </button>
+              <button
+                onClick={() => setAutoHeightSnap((a) => !a)}
+                className={moduleBtn(autoHeightSnap)}
+                title="ONで人物や小物を太鼓橋・縁側・石・丘の段差上へ自動配置"
+              >
+                <ArrowUpDown size={12} /> 段差乗せ
+              </button>
+              <button
+                onClick={() => setContinuousMode((c) => !c)}
+                className={moduleBtn(continuousMode)}
+                title="ONで連続配置・連続ペイント（OFF時は左クリック1回で自動解除 / Shift押下で一時連続）"
+              >
+                <Repeat size={12} /> 連続
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* 履歴（戻る・進む） */}
+            <div className="flex items-center gap-1">
+              <button
+                onClick={handleUndo}
+                disabled={!canUndo}
+                className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                title="一つ前に戻る (Ctrl+Z)"
+              >
+                <Undo2 size={12} /> 戻る
+              </button>
+              <button
+                onClick={handleRedo}
+                disabled={!canRedo}
+                className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                title="やり直す (Ctrl+Y)"
+              >
+                <Redo2 size={12} /> 進む
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* 削除 / ロック保護 / 全消去 */}
+            <div className="flex items-center gap-1">
+              <button
+                onClick={deleteSelectedObjects}
+                disabled={selectedIds.length === 0}
+                className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+                title="選択中のオブジェクトを削除 (Delete)"
+              >
+                <Trash2 size={12} /> {selectedIds.length > 1 ? `削除(${selectedIds.length})` : '削除'}
+              </button>
+              <button
+                onClick={lockAllObjects}
+                disabled={objects.length === 0 || lockedCount === objects.length}
+                className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium rounded-[2px] border border-[#3a3629] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+                title="配置中の全オブジェクトをロック（中心軸で安心して視点を回転できます）"
+              >
+                <Lock size={11} /> 全ロック
+              </button>
+              <button
+                onClick={lockAllExceptSelected}
+                disabled={selectedIds.length === 0 || objects.length <= 1}
+                className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium rounded-[2px] border border-[#3a3629] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+                title="選択中以外のオブジェクトをすべてロック（誤移動防止）"
+              >
+                <Lock size={11} /> 他ロック
+              </button>
+              <button
+                onClick={unlockAllObjects}
+                disabled={lockedCount === 0}
+                className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+                title="すべてのオブジェクトロックを解除"
+              >
+                <Unlock size={11} /> 全解除
+              </button>
+              <button
+                onClick={handleAllClearClick}
+                disabled={objects.length === 0 && groundTileCount === 0}
+                className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#5a2c2c] bg-[#241616] hover:bg-[#382020] text-[#e5a8a8] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
+                title="配置オブジェクトと地面ペイントをすべて消去（確認ダイアログ表示）"
+              >
+                <Trash2 size={11} /> オールクリア
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* 配置パレット別窓トグル＆選択中スタンプ表示 */}
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => {
+                  setPaletteWindowOpen((open) => !open);
+                  setPaletteWindowCollapsed(false);
+                }}
+                className={moduleBtn(paletteWindowOpen)}
+                title="オブジェクト配置パレットの別窓を開閉"
+              >
+                <AppWindow size={12} /> 配置別窓
+              </button>
+              {placingType && (
+                <div className="flex items-center gap-1.5 h-7 px-2 bg-[#1e1a14] border border-[#5c4520] rounded-[2px] text-[11px]">
+                  <span className="text-[#f59e0b] font-semibold">配置中: {ITEM_NAMES[placingType]}</span>
+                  <button
+                    onClick={() => {
+                      setPlacingType(null);
+                      setHoverPoint(null);
+                    }}
+                    className="text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
+                    title="配置モードを解除"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="text-[10px] font-mono tabular-nums text-[#7c8390] shrink-0 hidden md:block">
+            OBJ {objects.length}{lockedCount > 0 ? ` · LOCK ${lockedCount}` : ''} · TILE {groundTileCount}
+          </div>
+        </div>
+        )}
+      </header>
+      )}
+
+      {/* === メインエリア：3Dビューポート & インダストリアル・インスペクター === */}
+      <div className={`flex flex-1 min-w-0 min-h-0 overflow-hidden relative ${sidebarPos === 'left' ? 'flex-row-reverse' : 'flex-row'}`}>
+        {/* 3Dキャンバス */}
+        <div
+          ref={viewportRef}
+          className="flex-1 min-w-0 min-h-0 h-full relative overflow-hidden"
+          style={{
+            backgroundColor: currentEnv.fogColor,
+            cursor: studioMode === 'showcase' && pickingRouteActorId ? 'crosshair' : undefined,
+          }}
+          onPointerDown={(e) => {
+            if (studioMode !== 'edit' || !boxSelectMode || e.button !== 0) return;
+            if ((e.target as HTMLElement).closest('[data-no-marquee]')) return;
+            const vp = viewportRef.current;
+            if (!vp) return;
+            const rect = vp.getBoundingClientRect();
+            const lx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+            const ly = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+            marqueeShiftRef.current = e.shiftKey;
+            const initBox = { startX: lx, startY: ly, curX: lx, curY: ly };
+            marqueeRef.current = initBox;
+            setMarqueeBox(initBox);
+          }}
+          onContextMenu={(e) => {
+            if (studioMode === 'showcase') {
+              if (pickingRouteActorId) {
+                e.preventDefault();
+                setPickingRouteActorId(null);
+              }
+              return;
+            }
+            if (placingType || groundPaintMode || boxSelectMode) {
+              e.preventDefault();
+              setPlacingType(null);
+              setHoverPoint(null);
+              setGroundPaintMode(false);
+              setHoverCell(null);
+              setBoxSelectMode(false);
+            }
+          }}
+        >
+          <Canvas
+            shadows
+            camera={{ position: [0, 14, 19], fov: 45 }}
+            gl={{
+              preserveDrawingBuffer: true,
+              antialias: true,
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.05,
+            }}
+            onPointerMissed={(e) => {
+              if (studioMode === 'edit' && !placingType && !groundPaintMode && !boxSelectMode && !e.shiftKey) {
+                setSelectedIds([]);
+              }
+            }}
+          >
+            <SceneBridge
+              sceneObjectsGroupRef={sceneObjectsGroupRef}
+              detectHeightRef={detectHeightRef}
+              cameraRef={cameraRef}
+            />
+            <SceneEnvironment timeOfDay={timeOfDay} />
+            <CameraController
+              viewMode={viewMode}
+              presetTrigger={presetTrigger}
+              draggingId={draggingId}
+              holdingObject={holdingObject}
+              groundPaintActive={groundPaintMode}
+              boxSelectMode={boxSelectMode}
+              studioMode={studioMode}
+              showcaseCameraMode={showcaseCameraMode}
+              droneConfig={droneConfig}
+              actorGroupRefs={actorGroupRefs}
+              followTargetId={followTargetId}
+            />
+            <ShowcaseSimulationController
+              studioMode={studioMode}
+              motionPlaying={motionPlaying}
+              resetTick={motionResetTick}
+              objects={objects}
+              actorGroupRefs={actorGroupRefs}
+              actorBodyRefs={actorBodyRefs}
+              detectHeightRef={detectHeightRef}
+              actorIdSet={actorIdSet}
+            />
+            {studioMode === 'showcase' && !showcaseHideHud && (
+              <MotionOverlay3D
+                actor={selectedActor}
+                detectHeightRef={detectHeightRef}
+                actorIdSet={actorIdSet}
+              />
+            )}
+
+            <color attach="background" args={[currentEnv.fogColor]} />
+            <fog attach="fog" args={[currentEnv.fogColor, 45, 160]} />
+            <ambientLight intensity={currentEnv.ambientIntensity} />
+            <hemisphereLight
+              args={[
+                timeOfDay === 'night' ? '#2c3d6b' : timeOfDay === 'evening' ? '#ffd5c2' : '#cce8ff',
+                timeOfDay === 'night' ? '#121821' : '#3a4a21',
+                timeOfDay === 'night' ? 0.25 : timeOfDay === 'evening' ? 0.45 : 0.55,
+              ]}
+            />
+            <directionalLight
+              castShadow
+              color={currentEnv.dirLightColor}
+              position={currentEnv.sunPosition}
+              intensity={currentEnv.dirLightIntensity}
+              shadow-mapSize={[2048, 2048]}
+              shadow-bias={-0.0005}
+              shadow-normalBias={0.02}
+            >
+              <orthographicCamera attach="shadow-camera" args={[-22, 22, 22, -22, 0.1, 80]} />
+            </directionalLight>
+
+            <Sky
+              sunPosition={currentEnv.sunPosition}
+              turbidity={currentEnv.skyTurbidity}
+              rayleigh={currentEnv.skyRayleigh}
+            />
+            {timeOfDay === 'night' && (
+              <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
+            )}
+            {/* 真上マップ視点のときは視界を遮らないよう雲を非表示 */}
+            {(viewMode !== 'top' || studioMode === 'showcase') && (
+              <Clouds material={THREE.MeshBasicMaterial}>
+                <Cloud speed={0.4} segments={20} bounds={[20, 2, 20]} volume={15} color={currentEnv.cloudColor} position={[0, 15, -10]} opacity={currentEnv.cloudOpacity} />
+                <Cloud speed={0.3} segments={20} bounds={[20, 2, 20]} volume={15} color={currentEnv.cloudColor} position={[-10, 12, 10]} opacity={currentEnv.cloudOpacity * 0.7} />
+              </Clouds>
+            )}
+
+            {/* 地面インタラクションプレーン（移動・拡縮・オブジェクト配置・部分地面ペイント・経路追加） */}
+            <mesh
+              rotation={[-Math.PI / 2, 0, 0]}
+              position={[0, 0, 0]}
+              onPointerDown={(e) => {
+                pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                if (studioMode === 'edit' && groundPaintMode && e.button === 0) {
+                  e.stopPropagation();
+                  const gx = Math.floor(e.point.x);
+                  const gz = Math.floor(e.point.z);
+                  if (gx >= -20 && gx <= 19 && gz >= -20 && gz <= 19) {
+                    gestureSnapshotRef.current = present;
+                    isPaintingGroundRef.current = true;
+                    setHoverCell([gx, gz]);
+                    const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
+                    if (nextTiles !== groundTiles) {
+                      dispatchHistory({ type: 'TRANSIENT', next: { ...present, groundTiles: nextTiles } });
+                    }
+                  }
+                }
+              }}
+              onPointerMove={(e) => {
+                const pending = pendingDragRef.current;
+                if (pending && !boxSelectMode) {
+                  e.stopPropagation();
+                  if (pending.startGroundX === null || pending.startGroundZ === null) {
+                    pending.startGroundX = e.point.x;
+                    pending.startGroundZ = e.point.z;
+                  }
+                  if (!pending.activated) {
+                    const dist = Math.hypot(e.clientX - pending.startClientX, e.clientY - pending.startClientY);
+                    if (dist < 4) return;
+                    pending.activated = true;
+                    gestureSnapshotRef.current = present;
+                    setDraggingId(pending.anchorId);
+                  }
+
+                  const bulkIds = pending.bulkIds;
+                  if (bulkIds.length === 1) {
+                    const targetId = bulkIds[0];
+                    const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
+                    const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
+                    const draggedObj = objects.find((o) => o.id === targetId);
+                    if (!draggedObj) return;
+
+                    if (draggedObj.type === 'namakoWall') {
+                      const snapped = snapNamakoWallDrag(draggedObj, nx, nz, objects);
+                      setSnapCornerPoint(snapped.snapPoint);
+                      dispatchHistory({
+                        type: 'TRANSIENT',
+                        next: {
+                          ...present,
+                          objects: objects.map((o) =>
+                            o.id === targetId
+                              ? {
+                                  ...o,
+                                  position: [snapped.x, o.position[1], snapped.z],
+                                  rotation: [o.rotation[0], snapped.rotY, o.rotation[2]],
+                                }
+                              : o
+                          ),
+                        },
+                      });
+                    } else {
+                      setSnapCornerPoint(null);
+                      const nextY =
+                        autoHeightSnap && AUTO_CLIMB_TYPES.has(draggedObj.type)
+                          ? detectHeightRef.current(nx, nz, new Set([targetId]))
+                          : draggedObj.position[1];
+                      dispatchHistory({
+                        type: 'TRANSIENT',
+                        next: {
+                          ...present,
+                          objects: objects.map((o) =>
+                            o.id === targetId ? { ...o, position: [nx, nextY, nz] } : o
+                          ),
+                        },
+                      });
+                    }
+                  } else if (bulkIds.length > 1) {
+                    setSnapCornerPoint(null);
+                    const rawDx = e.point.x - pending.startGroundX;
+                    const rawDz = e.point.z - pending.startGroundZ;
+                    const dx = snapToGrid ? Math.round(rawDx * 2) / 2 : rawDx;
+                    const dz = snapToGrid ? Math.round(rawDz * 2) / 2 : rawDz;
+                    const bulkSet = new Set(bulkIds);
+
+                    dispatchHistory({
+                      type: 'TRANSIENT',
+                      next: {
+                        ...present,
+                        objects: objects.map((o) => {
+                          if (!bulkSet.has(o.id)) return o;
+                          const orig = pending.origins.get(o.id);
+                          if (!orig) return o;
+                          return {
+                            ...o,
+                            position: [orig[0] + dx, orig[1], orig[2] + dz] as [number, number, number],
+                          };
+                        }),
+                      },
+                    });
+                  }
+                } else if (groundPaintMode) {
+                  const gx = Math.floor(e.point.x);
+                  const gz = Math.floor(e.point.z);
+                  if (gx >= -20 && gx <= 19 && gz >= -20 && gz <= 19) {
+                    setHoverCell([gx, gz]);
+                    if (isPaintingGroundRef.current) {
+                      e.stopPropagation();
+                      const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
+                      if (nextTiles !== groundTiles) {
+                        dispatchHistory({ type: 'TRANSIENT', next: { ...present, groundTiles: nextTiles } });
+                      }
+                    }
+                  } else {
+                    setHoverCell(null);
+                  }
+                } else if (placingType) {
+                  const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
+                  const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
+                  const hx = Math.max(-19.5, Math.min(19.5, nx));
+                  const hz = Math.max(-19.5, Math.min(19.5, nz));
+                  const hy =
+                    autoHeightSnap && AUTO_CLIMB_TYPES.has(placingType)
+                      ? detectHeightRef.current(hx, hz, EMPTY_ID_SET)
+                      : 0;
+                  setHoverPoint([hx, hy, hz]);
+                }
+              }}
+              onPointerUp={(e) => {
+                if (studioMode === 'showcase') {
+                  if (pickingRouteActorId && e.button === 0 && pointerDownScreenRef.current) {
+                    const dx = e.clientX - pointerDownScreenRef.current.x;
+                    const dy = e.clientY - pointerDownScreenRef.current.y;
+                    if (Math.hypot(dx, dy) < 6) {
+                      e.stopPropagation();
+                      addActorWaypoint(pickingRouteActorId, e.point.x, e.point.z);
+                    }
+                  }
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (isPaintingGroundRef.current) {
+                  finishDragGesture(e.shiftKey);
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (pendingDragRef.current || draggingId) {
+                  finishDragGesture(e.shiftKey);
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (placingType && e.button === 0 && pointerDownScreenRef.current) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    e.stopPropagation();
+                    placeObjectAt(placingType, e.point.x, e.point.z);
+                    if (!continuousMode && !e.shiftKey) {
+                      setPlacingType(null);
+                      setHoverPoint(null);
+                    }
+                  }
+                } else if (
+                  !placingType &&
+                  !groundPaintMode &&
+                  !boxSelectMode &&
+                  e.button === 0 &&
+                  !e.shiftKey &&
+                  pointerDownScreenRef.current &&
+                  selectedIds.length > 0
+                ) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    setSelectedIds([]);
+                  }
+                }
+                pointerDownScreenRef.current = null;
+              }}
+              onPointerOut={() => {
+                if (!draggingId) setHoverPoint(null);
+                if (!isPaintingGroundRef.current) setHoverCell(null);
+              }}
+              onWheel={(e) => {
+                if (draggingId) {
+                  e.stopPropagation();
+                  const nativeDeltaY =
+                    (e as any).deltaY ??
+                    (e as any).nativeEvent?.deltaY ??
+                    Math.sign((e as any).wheelDeltaY || 0) * -100 ??
+                    0;
+                  const delta = Math.sign(nativeDeltaY) * -0.1;
+                  if (!delta || isNaN(delta)) return;
+                  const bulkIds = pendingDragRef.current?.bulkIds ?? [draggingId];
+                  const targetSet = new Set(bulkIds);
+                  dispatchHistory({
+                    type: 'TRANSIENT',
+                    next: {
+                      ...present,
+                      objects: objects.map((o) =>
+                        targetSet.has(o.id)
+                          ? { ...o, scale: Math.max(0.2, Math.min(5.0, (o.scale || 1) + delta)) }
+                          : o
+                      ),
+                    },
+                  });
+                }
+              }}
+            >
+              <planeGeometry args={[150, 150]} />
+              <meshBasicMaterial visible={false} />
+            </mesh>
+
+            {showWall && (
+              <mesh position={[0, 14.5, 0]} receiveShadow rotation={[0, Math.PI / 4, 0]}>
+                <cylinderGeometry args={[28.285, 28.285, 31, 4, 1, true]} />
+                <meshStandardMaterial color={wallColor} side={THREE.BackSide} roughness={1.0} />
+              </mesh>
+            )}
+
+            {/* 地上の下・外周ベース（モノトーン濃度調整用） */}
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.156, 0]}>
+              <planeGeometry args={[500, 500]} />
+              <meshBasicMaterial color={backdropHex} fog={false} side={THREE.DoubleSide} />
+            </mesh>
+
+            {/* 庭園盤面の台座エッジ */}
+            <mesh position={[0, -0.085, 0]} receiveShadow>
+              <boxGeometry args={[42.16, 0.14, 42.16]} />
+              <meshStandardMaterial color="#23252a" roughness={0.92} metalness={0.05} />
+            </mesh>
+
+            <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} material={groundMaterial}>
+              <planeGeometry args={[42, 42]} />
+            </mesh>
+
+            {/* 部分ペイント済み1mタイル */}
+            <PartialGroundTiles groundTiles={groundTiles} />
+
+            <gridHelper
+              args={[40, 40, viewMode === 'top' ? '#242920' : '#2d3328', viewMode === 'top' ? '#363d30' : '#404839']}
+              position={[0, 0.01, 0]}
+              onUpdate={(self) => {
+                const mat = self.material as THREE.LineBasicMaterial;
+                mat.transparent = true;
+                mat.opacity = groundPaintMode ? 0.48 : 0.28;
+              }}
+            />
+
+            {/* 地面ペイント用ブラシプレビュー */}
+            {groundPaintMode && hoverCell && (
+              <GroundBrushGhost
+                cell={hoverCell}
+                brushSize={brushSize}
+                brushTool={brushTool}
+                brushConfig={brushConfig}
+              />
+            )}
+
+            {/* 配置ブラシのゴーストプレビュー */}
+            {placingType && hoverPoint && <PlacementGhost type={placingType} position={hoverPoint} />}
+
+            <group
+              ref={sceneObjectsGroupRef}
+              onPointerDown={(e) => {
+                if (studioMode === 'showcase' && pickingRouteActorId && e.button === 0) {
+                  pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                }
+              }}
+              onPointerUp={(e) => {
+                if (studioMode === 'showcase' && pickingRouteActorId && e.button === 0 && pointerDownScreenRef.current) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    e.stopPropagation();
+                    addActorWaypoint(pickingRouteActorId, e.point.x, e.point.z);
+                  }
+                  pointerDownScreenRef.current = null;
+                }
+              }}
+            >
+              {objects.map((obj) => {
+                const isActor = ACTOR_TYPES.has(obj.type);
+                const isSelectedRaw = selectedIdSet.has(obj.id);
+                const isSelected = studioMode === 'edit' && isSelectedRaw;
+                const isDragging =
+                  studioMode === 'edit' &&
+                  (obj.id === draggingId || (Boolean(draggingId) && isSelectedRaw && !obj.locked));
+                const interactive =
+                  studioMode === 'edit' &&
+                  placingType === null &&
+                  !groundPaintMode &&
+                  !boxSelectMode &&
+                  !obj.locked;
+                const handlePointerDown = (e: any) => {
+                  if (!interactive || e.button !== 0) return;
+                  e.stopPropagation();
+                  pointerDownScreenRef.current = null;
+
+                  if (e.shiftKey) {
+                    setSelectedIds((prev) =>
+                      prev.includes(obj.id) ? prev.filter((id) => id !== obj.id) : [...prev, obj.id]
+                    );
+                    return;
+                  }
+
+                  const alreadySelected = selectedIdSet.has(obj.id);
+                  const activeSelectionIds = alreadySelected ? selectedIds : [obj.id];
+                  if (!alreadySelected) {
+                    setSelectedIds([obj.id]);
+                  }
+
+                  const activeSet = new Set(activeSelectionIds);
+                  const movableObjs = objects.filter((o) => activeSet.has(o.id) && !o.locked);
+                  const origins = new Map<string, [number, number, number]>();
+                  for (const m of movableObjs) {
+                    origins.set(m.id, [m.position[0], m.position[1], m.position[2]]);
+                  }
+                  if (movableObjs.length === 0) return;
+
+                  setHoldingObject(true);
+                  pendingDragRef.current = {
+                    anchorId: obj.id,
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    activated: false,
+                    narrowOnClick: alreadySelected && selectedIds.length > 1,
+                    startGroundX: null,
+                    startGroundZ: null,
+                    bulkIds: movableObjs.map((m) => m.id),
+                    origins,
+                  };
+                };
+
+                const safeScale = obj.scale || 1.0;
+                const heightScale = obj.heightScale ?? 1.0;
+                const finalScale: [number, number, number] = [safeScale, safeScale * heightScale, safeScale];
+
+                const props = {
+                  position: isActor ? ([0, 0, 0] as [number, number, number]) : obj.position,
+                  rotation: isActor ? ([0, 0, 0] as [number, number, number]) : obj.rotation,
+                  scale: finalScale,
+                  isDragging,
+                  isSelected,
+                  interactive,
+                  onPointerDown: handlePointerDown,
+                };
+
+                let rendered: React.ReactNode = null;
+                switch (obj.type) {
+                  case 'tree': rendered = <Tree {...props} />; break;
+                  case 'coneTree': rendered = <ConeTree {...props} />; break;
+                  case 'hill': rendered = <Hill {...props} />; break;
+                  case 'stone': rendered = <Stone {...props} />; break;
+                  case 'faceStone': rendered = <FaceStone {...props} />; break;
+                  case 'pond': rendered = <Pond {...props} />; break;
+                  case 'river': rendered = <River {...props} />; break;
+                  case 'lantern': rendered = <Lantern {...props} timeOfDay={timeOfDay} />; break;
+                  case 'bridge': rendered = <Bridge {...props} />; break;
+                  case 'karesansui': rendered = <Karesansui {...props} />; break;
+                  case 'azumaya': rendered = <Azumaya {...props} />; break;
+                  case 'shishiodoshi': rendered = <Shishiodoshi {...props} />; break;
+                  case 'bambooFence': rendered = <BambooFence {...props} />; break;
+                  case 'bambooGrove': rendered = <BambooGrove {...props} />; break;
+                  case 'ishidatami': rendered = <Ishidatami {...props} />; break;
+                  case 'namakoWall':
+                    rendered = (
+                      <NamakoWall
+                        {...props}
+                        wallLength={getNamakoLength(obj)}
+                        cornerInfo={namakoCornerMap[obj.id]}
+                      />
+                    );
+                    break;
+                  case 'bukeYashiki': rendered = <BukeYashiki {...props} timeOfDay={timeOfDay} />; break;
+                  case 'samuraiHat': rendered = <SamuraiHat {...props} />; break;
+                  case 'samuraiChonmage': rendered = <SamuraiChonmage {...props} />; break;
+                  case 'daimyo': rendered = <Daimyo {...props} />; break;
+                  case 'princess': rendered = <Princess {...props} />; break;
+                  case 'horse': rendered = <Horse {...props} />; break;
+                  default: rendered = null;
+                }
+
+                if (!rendered) return null;
+                if (isActor) {
+                  return (
+                    <group
+                      key={obj.id}
+                      ref={(el) => {
+                        if (el) actorGroupRefs.current.set(obj.id, el);
+                        else actorGroupRefs.current.delete(obj.id);
+                      }}
+                      position={obj.position}
+                      rotation={obj.rotation}
+                      userData={{ gardenId: obj.id, gardenType: obj.type }}
+                      onPointerDown={(e) => {
+                        if (studioMode === 'showcase' && !pickingRouteActorId && !showcaseHideHud && e.button === 0) {
+                          e.stopPropagation();
+                          setShowcaseActorId(obj.id);
+                          setDroneConfig((prev) => ({ ...prev, followActorId: obj.id }));
+                        }
+                      }}
+                    >
+                      <group
+                        ref={(el) => {
+                          if (el) actorBodyRefs.current.set(obj.id, el);
+                          else actorBodyRefs.current.delete(obj.id);
+                        }}
+                      >
+                        {rendered}
+                      </group>
+                      {studioMode === 'showcase' && !showcaseHideHud && selectedActor?.id === obj.id && (
+                        <ActorHeadMarker
+                          headTopY={(ACTOR_HEAD_TOP_Y[obj.type] ?? 1.95) * safeScale * heightScale + 0.24}
+                        />
+                      )}
+                    </group>
+                  );
+                }
+                return (
+                  <group key={obj.id} userData={{ gardenId: obj.id, gardenType: obj.type }}>
+                    {rendered}
+                  </group>
+                );
+              })}
+            </group>
+
+            {snapCornerPoint && (
+              <group position={[snapCornerPoint[0], 0.04, snapCornerPoint[1]]}>
+                <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                  <ringGeometry args={[0.38, 0.54, 4]} />
+                  <meshBasicMaterial color="#f59e0b" transparent opacity={0.95} side={THREE.DoubleSide} />
+                </mesh>
+                <mesh position={[0, 1.3, 0]}>
+                  <cylinderGeometry args={[0.03, 0.03, 2.6, 8]} />
+                  <meshBasicMaterial color="#f59e0b" transparent opacity={0.75} />
+                </mesh>
+              </group>
+            )}
+
+            <ContactShadows opacity={0.45} scale={40} blur={2} far={10} color="#1a2e05" />
+          </Canvas>
+
+          {/* 範囲選択のマーキー矩形オーバーレイ */}
+          {marqueeBox && (
+            <div
+              className="pointer-events-none absolute z-15 border border-[#f59e0b] bg-[#f59e0b]/12"
+              style={{
+                left: Math.min(marqueeBox.startX, marqueeBox.curX),
+                top: Math.min(marqueeBox.startY, marqueeBox.curY),
+                width: Math.abs(marqueeBox.curX - marqueeBox.startX),
+                height: Math.abs(marqueeBox.curY - marqueeBox.startY),
+              }}
+            />
+          )}
+
+          {/* ビューポート左上: 編集HUD / 鑑賞HUD / 全画面シネマミニバー */}
+          {studioMode === 'edit' ? (
+            <div className="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-1.5">
+              <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] px-3 py-1.5 shadow-md flex items-center gap-3 text-[11px]">
+                <span className="text-[#9ca3af] font-medium">視点</span>
+                <span className="text-[#f3f4f6] font-semibold">{VIEW_LABELS[viewMode]}</span>
+                <span className="text-[#3f4450]">|</span>
+                <span className="text-[#9ca3af] font-medium">モード</span>
+                <span className={placingType || groundPaintMode || boxSelectMode ? 'text-[#f59e0b] font-semibold' : 'text-[#e5e7eb] font-medium'}>
+                  {groundPaintMode
+                    ? brushTool === 'erase'
+                      ? `地面消しゴム (${brushSize}×${brushSize}m)`
+                      : `地面ペイント: ${GROUND_TEXTURE_LABELS[brushConfig.texture]} (${brushSize}×${brushSize}m)`
+                    : boxSelectMode
+                      ? '範囲選択（左ドラッグで囲む）'
+                      : placingType
+                        ? `配置: ${ITEM_NAMES[placingType]}`
+                        : selectedIds.length > 1
+                          ? `選択・移動 (${selectedIds.length}件選択中)`
+                          : '選択・移動'}
+                </span>
+                {groundPaintMode && hoverCell && (
+                  <>
+                    <span className="text-[#3f4450]">|</span>
+                    <span className="font-mono tabular-nums text-[#cfd4dc]">
+                      マス X {hoverCell[0]} / Z {hoverCell[1]}
+                    </span>
+                  </>
+                )}
+                {hoverPoint && placingType && (
+                  <>
+                    <span className="text-[#3f4450]">|</span>
+                    <span className="font-mono tabular-nums text-[#cfd4dc]">
+                      X {hoverPoint[0].toFixed(1)}{hoverPoint[1] > 0.01 ? ` · Y ${hoverPoint[1].toFixed(2)}` : ''} / Z {hoverPoint[2].toFixed(1)}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : showcaseHideHud ? (
+            <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-[#111317]/92 border border-[#2c3038] rounded-[2px] p-1 shadow-lg">
+              <button
+                onClick={() => switchStudioMode('edit')}
+                className={moduleBtn(false)}
+                title="設計・配置モードへ戻る"
+              >
+                <MousePointer2 size={12} /> 設計へ
+              </button>
+              <button
+                onClick={() => setMotionPlaying((p) => !p)}
+                className={moduleBtn(motionPlaying)}
+                title="キャラクター移動の再生/一時停止 (Space)"
+              >
+                {motionPlaying ? <Pause size={12} /> : <Play size={12} />}
+                {motionPlaying ? '停止' : '再生'}
+              </button>
+              <button
+                onClick={() => setBgmEnabled((b) => !b)}
+                className={moduleBtn(bgmEnabled)}
+                title={bgmEnabled ? 'BGMを停止' : '和風BGMを再生'}
+              >
+                {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                BGM
+              </button>
+              <button
+                onClick={() => setShowcaseHideHud(false)}
+                className={moduleBtn(false)}
+                title="パネル・操作バーを表示 (H / Esc)"
+              >
+                <Minimize2 size={12} /> パネル表示
+              </button>
+            </div>
+          ) : (
+            <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none">
+              <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] px-3 py-1.5 shadow-md flex items-center gap-3 text-[11px]">
+                <span className="text-[#9ca3af] font-medium">カメラ</span>
+                <span className="text-[#f3f4f6] font-semibold">{SHOWCASE_CAMERA_LABELS[showcaseCameraMode]}</span>
+                <span className="text-[#3f4450]">|</span>
+                <span className="text-[#9ca3af] font-medium">稼働</span>
+                <span className="font-mono tabular-nums text-[#cfd4dc]">
+                  {actorObjects.filter((a) => a.motion && a.motion.kind !== 'none').length} / {actorObjects.length} 体
+                </span>
+                {pickingRouteActorId && (
+                  <>
+                    <span className="text-[#3f4450]">|</span>
+                    <span className="text-[#f59e0b] font-semibold">盤面をクリックして経由地を追加 (Esc終了)</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {dataMessage && (
+            <div className="absolute top-3 right-3 z-20 pointer-events-none">
+              <div
+                className={`px-3 py-1.5 rounded-[2px] border text-[11px] font-medium shadow-md ${
+                  dataMessage.type === 'error'
+                    ? 'bg-[#261515]/95 border-[#633232] text-[#fca5a5]'
+                    : 'bg-[#15171c]/95 border-[#383d47] text-[#e5e7eb]'
+                }`}
+              >
+                {dataMessage.text}
+              </div>
+            </div>
+          )}
+
+          {/* ドラッグ可能なフローティング配置パレット別窓（設計モード時のみ） */}
+          {studioMode === 'edit' && paletteWindowOpen && (
+            <div
+              data-no-marquee="true"
+              style={{ left: paletteWindowPos.x, top: paletteWindowPos.y }}
+              className="absolute z-20 w-[274px] bg-[#13151a]/95 border border-[#303540] rounded-[2px] shadow-2xl flex flex-col overflow-hidden"
+            >
+              <div
+                onPointerDown={startPaletteDrag}
+                className="h-8 px-2.5 bg-[#191c22] border-b border-[#2a2e38] flex items-center justify-between cursor-move select-none"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e5e7eb] tracking-wide">
+                  <GripHorizontal size={13} className="text-[#8e95a2]" />
+                  <span>配置パレット別窓</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setPaletteWindowCollapsed((c) => !c)}
+                    className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#20242c] hover:bg-[#2c313b] border border-[#323744] text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
+                    title={paletteWindowCollapsed ? '展開' : '折りたたみ'}
+                  >
+                    {paletteWindowCollapsed ? <Plus size={11} /> : <Minus size={11} />}
+                  </button>
+                  <button
+                    onClick={() => setPaletteWindowOpen(false)}
+                    className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#241a1a] hover:bg-[#382323] border border-[#472d2d] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer"
+                    title="別窓を閉じる"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              </div>
+
+              {!paletteWindowCollapsed && (
+                <div className="p-2.5 flex flex-col gap-2.5 max-h-[calc(100vh-175px)] overflow-y-auto dark-scrollbar">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">植栽・地形</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button onClick={() => togglePlaceType('tree')} className={moduleBtn(placingType === 'tree')}>
+                        <TreeDeciduous size={12} /> 丸い木
+                      </button>
+                      <button onClick={() => togglePlaceType('coneTree')} className={moduleBtn(placingType === 'coneTree')}>
+                        <TreePine size={12} /> とんがり木
+                      </button>
+                      <button onClick={() => togglePlaceType('bambooGrove')} className={moduleBtn(placingType === 'bambooGrove')}>
+                        <Sprout size={12} /> 竹藪
+                      </button>
+                      <button onClick={() => togglePlaceType('hill')} className={moduleBtn(placingType === 'hill')}>
+                        <Mountain size={12} /> 丘（山）
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">石・水景</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button onClick={() => togglePlaceType('stone')} className={moduleBtn(placingType === 'stone')}>
+                        <Hexagon size={12} /> 石
+                      </button>
+                      <button onClick={() => togglePlaceType('faceStone')} className={moduleBtn(placingType === 'faceStone')}>
+                        <Smile size={12} /> 石頭
+                      </button>
+                      <button onClick={() => togglePlaceType('karesansui')} className={moduleBtn(placingType === 'karesansui')}>
+                        <Grid3x3 size={12} /> 枯山水
+                      </button>
+                      <button onClick={() => togglePlaceType('lantern')} className={moduleBtn(placingType === 'lantern')}>
+                        <Lamp size={12} /> 石灯籠
+                      </button>
+                      <button onClick={() => togglePlaceType('pond')} className={moduleBtn(placingType === 'pond')}>
+                        <Circle size={12} /> 池
+                      </button>
+                      <button onClick={() => togglePlaceType('river')} className={moduleBtn(placingType === 'river')}>
+                        <Waves size={12} /> 川
+                      </button>
+                      <button onClick={() => togglePlaceType('shishiodoshi')} className={moduleBtn(placingType === 'shishiodoshi')}>
+                        <Droplets size={12} /> 鹿威し
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">建築・塀・道</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button onClick={() => togglePlaceType('ishidatami')} className={moduleBtn(placingType === 'ishidatami')}>
+                        <LayoutGrid size={12} /> 石畳
+                      </button>
+                      <button onClick={() => togglePlaceType('bridge')} className={moduleBtn(placingType === 'bridge')}>
+                        <Box size={12} /> 太鼓橋
+                      </button>
+                      <button onClick={() => togglePlaceType('azumaya')} className={moduleBtn(placingType === 'azumaya')}>
+                        <Home size={12} /> 東屋
+                      </button>
+                      <button onClick={() => togglePlaceType('bambooFence')} className={moduleBtn(placingType === 'bambooFence')}>
+                        <Columns3 size={12} /> 竹垣
+                      </button>
+                      <button onClick={() => togglePlaceType('namakoWall')} className={moduleBtn(placingType === 'namakoWall')}>
+                        <Landmark size={12} /> 海鼠壁
+                      </button>
+                      <button onClick={() => togglePlaceType('bukeYashiki')} className={moduleBtn(placingType === 'bukeYashiki')}>
+                        <Building2 size={12} /> 武家屋敷
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">人物・馬</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button onClick={() => togglePlaceType('samuraiHat')} className={moduleBtn(placingType === 'samuraiHat')}>
+                        <User size={12} /> 菅笠武士
+                      </button>
+                      <button onClick={() => togglePlaceType('samuraiChonmage')} className={moduleBtn(placingType === 'samuraiChonmage')}>
+                        <Swords size={12} /> 丁髷武士
+                      </button>
+                      <button onClick={() => togglePlaceType('daimyo')} className={moduleBtn(placingType === 'daimyo')}>
+                        <Crown size={12} /> 大名
+                      </button>
+                      <button onClick={() => togglePlaceType('princess')} className={moduleBtn(placingType === 'princess')}>
+                        <Flower2 size={12} /> お姫様
+                      </button>
+                      <button onClick={() => togglePlaceType('horse')} className={moduleBtn(placingType === 'horse')}>
+                        <Shield size={12} /> 馬
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* フッター操作ガイド（編集） / 鑑賞・ドローン操作ドック（鑑賞モード） */}
+          {studioMode === 'edit' ? (
+            <div className="absolute bottom-3 left-0 right-0 flex justify-center pointer-events-none z-10">
+              <div className="bg-[#111317]/92 text-[#cfd4dc] px-3.5 py-1.5 rounded-[2px] text-[11px] font-medium border border-[#2c3038] shadow-md">
+                {groundPaintMode
+                  ? continuousMode
+                    ? '[左ドラッグ] 連続ペイント・消去 / [右クリック・Esc] 解除'
+                    : '[左クリック/ドラッグ] 塗って自動解除 / [Shift+左] 連続塗り / [Esc] 解除'
+                  : boxSelectMode
+                    ? '[左ドラッグ] 範囲で複数選択 / [Shift+左ドラッグ] 追加選択 / [右ドラッグ] 視点操作 / [Esc] 解除'
+                    : placingType
+                      ? continuousMode
+                        ? '[左クリック] 連続配置 / [右クリック・Esc] 配置終了'
+                        : '[左クリック] 配置して自動解除 / [Shift+左] 連続配置 / [右クリック・Esc] 解除'
+                      : viewMode === 'top'
+                        ? '[左ドラッグ(物体)] 移動 / [Shift+左] 複数選択 / [左ドラッグ(盤面)] マップ移動 / [Delete] 削除'
+                        : '[左ドラッグ(物体)] 移動 / [Shift+左] 複数選択 / [左ドラッグ(盤面)] 視点回転 / [Delete] 削除'}
+              </div>
+            </div>
+          ) : !showcaseHideHud ? (
+            <div className="absolute bottom-3 left-0 right-0 flex justify-center z-20 pointer-events-none px-3">
+              <div className="pointer-events-auto bg-[#121418]/94 border border-[#2e323b] rounded-[2px] px-2.5 py-1.5 shadow-2xl flex items-center gap-2 overflow-x-auto max-w-full">
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setMotionPlaying((p) => !p)}
+                    className={moduleBtn(motionPlaying)}
+                    title="自律移動を再生/一時停止 (Space)"
+                  >
+                    {motionPlaying ? <Pause size={12} /> : <Play size={12} />}
+                    {motionPlaying ? '一時停止' : '再生'}
+                  </button>
+                  <button
+                    onClick={() => setMotionResetTick((t) => t + 1)}
+                    className={moduleBtn(false)}
+                    title="すべての人物・馬を初期配置へ戻す"
+                  >
+                    <RotateCw size={12} /> 定位置へ
+                  </button>
+                </div>
+
+                <div className="w-px h-5 bg-[#282b33]" />
+
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setShowcaseCameraMode('fixed')}
+                    className={moduleBtn(showcaseCameraMode === 'fixed')}
+                    title="マウスで自由にカメラ操作（固定視点）"
+                  >
+                    <Compass size={12} /> 固定視点
+                  </button>
+                  <button
+                    onClick={() => setShowcaseCameraMode('orbitDrone')}
+                    className={moduleBtn(showcaseCameraMode === 'orbitDrone')}
+                    title="庭園の中心を基準にゆっくり周回飛行"
+                  >
+                    <Video size={12} /> 中心周回
+                  </button>
+                  <button
+                    onClick={() => setShowcaseCameraMode('lowDrone')}
+                    className={moduleBtn(showcaseCameraMode === 'lowDrone')}
+                    title="地上目線に近い低空で庭園内をドラマチックに巡回"
+                  >
+                    <Navigation size={12} /> 地上ツアー
+                  </button>
+                  <button
+                    onClick={() => setShowcaseCameraMode('followActor')}
+                    className={moduleBtn(showcaseCameraMode === 'followActor')}
+                    title="選択したキャラクターや馬を追従撮影"
+                  >
+                    <Crosshair size={12} /> 追従撮影
+                  </button>
+                </div>
+
+                {showcaseCameraMode === 'followActor' && (
+                  <>
+                    <div className="w-px h-5 bg-[#282b33]" />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {actorObjects.length === 0 ? (
+                        <span className="text-[10px] text-[#7c8390] px-1 whitespace-nowrap">人物・馬なし</span>
+                      ) : (
+                        <>
+                          <select
+                            value={followTargetId ?? ''}
+                            onChange={(e) => {
+                              const nextId = e.target.value || null;
+                              setDroneConfig((prev) => ({ ...prev, followActorId: nextId }));
+                              if (nextId) setShowcaseActorId(nextId);
+                            }}
+                            className="h-7 px-2 bg-[#17191f] border border-[#2e323b] rounded-[2px] text-[11px] text-[#e5e7eb] outline-none cursor-pointer"
+                            title="追従するキャラクター・馬を選択"
+                          >
+                            {actorObjects.map((act, idx) => (
+                              <option key={act.id} value={act.id}>
+                                #{idx + 1} {ITEM_NAMES[act.type]}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5">
+                            {(['back', 'sideLeft', 'sideRight', 'front'] as FollowAngle[]).map((angle) => (
+                              <button
+                                key={angle}
+                                onClick={() => setDroneConfig((prev) => ({ ...prev, followAngle: angle }))}
+                                className={`px-2 h-6 text-[10px] font-medium rounded-[2px] border transition-colors whitespace-nowrap cursor-pointer ${
+                                  droneConfig.followAngle === angle
+                                    ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706]'
+                                    : 'bg-[#17191e] hover:bg-[#22252c] text-[#a5abb6] hover:text-[#e4e6eb] border-transparent'
+                                }`}
+                                title={`追従カメラ位置: ${FOLLOW_ANGLE_LABELS[angle]}`}
+                              >
+                                {FOLLOW_ANGLE_LABELS[angle]}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                <div className="w-px h-5 bg-[#282b33]" />
+
+                <button
+                  onClick={() => setBgmEnabled((b) => !b)}
+                  className={moduleBtn(bgmEnabled)}
+                  title={bgmEnabled ? 'BGMを停止' : 'BGMを再生'}
+                >
+                  {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                  {bgmEnabled
+                    ? bgmSource === 'custom' && customBgm
+                      ? 'BGM: 読込'
+                      : 'BGM: 箏・尺八'
+                    : 'BGM'}
+                </button>
+
+                <button
+                  onClick={() => setShowcaseHideHud(true)}
+                  className={moduleBtn(false)}
+                  title="UIを隠して全画面で鑑賞する (Hキー)"
+                >
+                  <Maximize2 size={12} /> パネル隠す
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {/* === サイドバー：設計モード時はオブジェクト・地面インスペクター / 鑑賞モード時はドローン＆モーション制御 === */}
+        {!(studioMode === 'showcase' && showcaseHideHud) && (
+        <aside className="w-80 bg-[#141519] border-x border-[#282b33] flex flex-col shrink-0 z-20 min-h-0">
+          <div className="px-3 h-10 border-b border-[#282b33] bg-[#191b20] flex items-center justify-between">
+            <h2 className="text-[11px] font-semibold tracking-[0.08em] text-[#d6dae2] flex items-center gap-2">
+              {studioMode === 'showcase' ? (
+                <Video size={13} className="text-[#d97706]" />
+              ) : (
+                <Layers size={13} className="text-[#9ca3af]" />
+              )}
+              {studioMode === 'showcase' ? '鑑賞・モーション制御' : 'スタジオ制御パネル'}
+            </h2>
+            <button
+              onClick={() => setSidebarPos(sidebarPos === 'right' ? 'left' : 'right')}
+              className="p-1.5 bg-[#1f2228] hover:bg-[#2a2e36] border border-[#303540] rounded-[2px] text-[#9ca3af] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+              title="パネルの左右位置を切替"
+            >
+              {sidebarPos === 'right' ? <PanelLeft size={14} /> : <PanelRight size={14} />}
+            </button>
+          </div>
+
+          {studioMode === 'edit' ? (
+          <>
+          {/* サイドバートップ切替タブ（オブジェクト管理 / 地面カスタマイズ） */}
+          <div className="grid grid-cols-2 gap-1 p-1.5 bg-[#101216] border-b border-[#282b33] shrink-0">
+            <button
+              onClick={() => setSidebarTab('objects')}
+              className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                sidebarTab === 'objects'
+                  ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                  : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
+              }`}
+            >
+              <span>オブジェクト</span>
+              <span className="font-mono tabular-nums text-[10px] text-[#d97706]">{objects.length}</span>
+            </button>
+            <button
+              onClick={() => setSidebarTab('ground')}
+              className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                sidebarTab === 'ground'
+                  ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                  : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
+              }`}
+            >
+              <span>地面・下地</span>
+              {groundTileCount > 0 && (
+                <span className="font-mono tabular-nums text-[10px] text-[#d97706]">{groundTileCount}</span>
+              )}
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3.5 dark-scrollbar flex flex-col gap-4 bg-[#121317]">
+            {sidebarTab === 'objects' ? (
+              <>
+                {/* 選択中の対象 クイック操作＋パラメータ調整モジュール（単体・複数対応） */}
+                <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                  <div className="flex items-center justify-between mb-2 gap-1.5">
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">
+                      {selectedObjects.length > 1
+                        ? `複数選択中 (${selectedObjects.length}件)`
+                        : '選択中のオブジェクト'}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {selectedObjects.length > 0 && objects.length > selectedObjects.length && (
+                        <button
+                          onClick={lockAllExceptSelected}
+                          className="px-1.5 h-5 text-[10px] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] border border-[#3a3629] rounded-[2px] cursor-pointer flex items-center gap-1"
+                          title="選択中以外をすべてロック"
+                        >
+                          <Lock size={9} /> 他をロック
+                        </button>
+                      )}
+                      {selectedObj && (
+                        <>
+                          <button
+                            onClick={() => toggleLockObjects([selectedObj.id])}
+                            className={`px-1.5 h-5 text-[10px] rounded-[2px] border cursor-pointer flex items-center gap-1 ${
+                              selectedObj.locked
+                                ? 'bg-[#2b2314] text-[#f59e0b] border-[#664b1e]'
+                                : 'bg-[#1f2228] text-[#9ca3af] hover:text-[#f3f4f6] border-[#323742]'
+                            }`}
+                            title={selectedObj.locked ? 'ロック解除' : '誤移動防止のためロック'}
+                          >
+                            {selectedObj.locked ? <Lock size={9} /> : <Unlock size={9} />}
+                            {selectedObj.locked ? 'ロック中' : 'ロック'}
+                          </button>
+                          <span className="text-[10px] font-mono tabular-nums text-[#d97706]">
+                            #{String(objects.indexOf(selectedObj) + 1).padStart(2, '0')}
+                          </span>
+                        </>
+                      )}
+                      {selectedObjects.length >= 1 && (
+                        <button
+                          onClick={() => setSelectedIds([])}
+                          className="px-1.5 h-5 text-[10px] bg-[#1f2228] hover:bg-[#2a2e36] text-[#9ca3af] hover:text-[#f3f4f6] border border-[#323742] rounded-[2px] cursor-pointer"
+                          title="選択を解除 (Esc)"
+                        >
+                          解除
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedObj ? (() => {
+                    const rotDeg = ((Math.round((selectedObj.rotation[1] * 180) / Math.PI) % 360) + 360) % 360;
+                    const isLocked = Boolean(selectedObj.locked);
+                    return (
+                      <div className="flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#eef0f3]">{ITEM_NAMES[selectedObj.type]}</span>
+                          <span className="text-[11px] font-mono tabular-nums text-[#9ca3af]">
+                            X {selectedObj.position[0].toFixed(1)} · Y {selectedObj.position[1].toFixed(2)} · Z {selectedObj.position[2].toFixed(1)}
+                          </span>
+                        </div>
+
+                        {isLocked && (
+                          <div className="px-2 py-1 bg-[#221c12] border border-[#523f1e] rounded-[2px] flex items-center justify-between text-[10px] text-[#e2b96f]">
+                            <span>ロック中（盤面での移動・削除無効）</span>
+                            <button
+                              onClick={() => toggleLockObjects([selectedObj.id], false)}
+                              className="px-1.5 py-0.5 bg-[#2d2517] hover:bg-[#3a2f1d] border border-[#664e26] rounded-[2px] text-[#fbbf24] cursor-pointer"
+                            >
+                              解除
+                            </button>
+                          </div>
+                        )}
+
+                        <div className={`flex flex-col gap-2 py-2 border-y border-[#24272f] ${isLocked ? 'opacity-45 pointer-events-none' : ''}`}>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">位置高さ</span>
+                            <input
+                              type="range"
+                              disabled={isLocked}
+                              onPointerDown={() => {
+                                if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                              }}
+                              onPointerUp={() => finishDragGesture()}
+                              onBlur={() => finishDragGesture()}
+                              min="-1.0"
+                              max="8.0"
+                              step="0.05"
+                              value={selectedObj.position[1]}
+                              onChange={(e) => {
+                                const newY = parseFloat(e.target.value);
+                                dispatchHistory({
+                                  type: 'TRANSIENT',
+                                  next: {
+                                    ...present,
+                                    objects: objects.map((o) =>
+                                      o.id === selectedObj.id
+                                        ? { ...o, position: [o.position[0], newY, o.position[2]] }
+                                        : o
+                                    ),
+                                  },
+                                });
+                              }}
+                              className="industrial-slider flex-1"
+                            />
+                            <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-11 text-right">
+                              {selectedObj.position[1].toFixed(2)}m
+                            </span>
+                            <button
+                              disabled={isLocked}
+                              onClick={() => {
+                                if (Math.abs(selectedObj.position[1]) < 0.001) return;
+                                dispatchHistory({
+                                  type: 'COMMIT',
+                                  next: {
+                                    ...present,
+                                    objects: objects.map((o) =>
+                                      o.id === selectedObj.id
+                                        ? { ...o, position: [o.position[0], 0, o.position[2]] }
+                                        : o
+                                    ),
+                                  },
+                                });
+                              }}
+                              className="px-1.5 h-5 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer shrink-0"
+                              title="位置高さを地面(0.00m)へ戻す"
+                            >
+                              0m
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">サイズ</span>
+                            <input
+                              type="range"
+                              disabled={isLocked}
+                              onPointerDown={() => {
+                                if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                              }}
+                              onPointerUp={() => finishDragGesture()}
+                              onBlur={() => finishDragGesture()}
+                              min="0.2"
+                              max="5.0"
+                              step="0.1"
+                              value={selectedObj.scale}
+                              onChange={(e) => {
+                                const newScale = parseFloat(e.target.value);
+                                dispatchHistory({
+                                  type: 'TRANSIENT',
+                                  next: {
+                                    ...present,
+                                    objects: objects.map((o) =>
+                                      o.id === selectedObj.id ? { ...o, scale: newScale } : o
+                                    ),
+                                  },
+                                });
+                              }}
+                              className="industrial-slider flex-1"
+                            />
+                            <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-9 text-right">
+                              {selectedObj.scale.toFixed(1)}
+                            </span>
+                          </div>
+
+                          {selectedObj.type === 'namakoWall' && (() => {
+                            const wallLen = getNamakoLength(selectedObj);
+                            return (
+                              <div className="flex items-center gap-2.5">
+                                <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">横幅</span>
+                                <input
+                                  type="range"
+                                  disabled={isLocked}
+                                  onPointerDown={() => {
+                                    if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                                  }}
+                                  onPointerUp={() => finishDragGesture()}
+                                  onBlur={() => finishDragGesture()}
+                                  min="2.0"
+                                  max="24.0"
+                                  step="0.5"
+                                  value={wallLen}
+                                  onChange={(e) => {
+                                    const newLen = parseFloat(e.target.value);
+                                    dispatchHistory({
+                                      type: 'TRANSIENT',
+                                      next: {
+                                        ...present,
+                                        objects: objects.map((o) =>
+                                          o.id === selectedObj.id ? { ...o, length: newLen } : o
+                                        ),
+                                      },
+                                    });
+                                  }}
+                                  className="industrial-slider flex-1"
+                                />
+                                <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-9 text-right">
+                                  {wallLen.toFixed(1)}m
+                                </span>
+                              </div>
+                            );
+                          })()}
+
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">縦倍率</span>
+                            <input
+                              type="range"
+                              disabled={isLocked}
+                              onPointerDown={() => {
+                                if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                              }}
+                              onPointerUp={() => finishDragGesture()}
+                              onBlur={() => finishDragGesture()}
+                              min="0.1"
+                              max="3.0"
+                              step="0.1"
+                              value={selectedObj.heightScale ?? 1.0}
+                              onChange={(e) => {
+                                const newHS = parseFloat(e.target.value);
+                                dispatchHistory({
+                                  type: 'TRANSIENT',
+                                  next: {
+                                    ...present,
+                                    objects: objects.map((o) =>
+                                      o.id === selectedObj.id ? { ...o, heightScale: newHS } : o
+                                    ),
+                                  },
+                                });
+                              }}
+                              className="industrial-slider flex-1"
+                            />
+                            <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-9 text-right">
+                              {(selectedObj.heightScale ?? 1.0).toFixed(1)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">回転</span>
+                              <input
+                                type="range"
+                                disabled={isLocked}
+                                onPointerDown={() => {
+                                  if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                                }}
+                                onPointerUp={() => finishDragGesture()}
+                                onBlur={() => finishDragGesture()}
+                                min="0"
+                                max="360"
+                                step="1"
+                                value={rotDeg}
+                                onChange={(e) => {
+                                  const newRot = (parseFloat(e.target.value) * Math.PI) / 180;
+                                  dispatchHistory({
+                                    type: 'TRANSIENT',
+                                    next: {
+                                      ...present,
+                                      objects: objects.map((o) =>
+                                        o.id === selectedObj.id
+                                          ? { ...o, rotation: [o.rotation[0], newRot, o.rotation[2]] }
+                                          : o
+                                      ),
+                                    },
+                                  });
+                                }}
+                                className="industrial-slider flex-1"
+                              />
+                              <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-9 text-right">
+                                {rotDeg}°
+                              </span>
+                            </div>
+
+                            {selectedObj.type === 'namakoWall' && (
+                              <div className="flex items-center justify-end gap-1">
+                                <button
+                                  disabled={isLocked}
+                                  onClick={() => {
+                                    const nextDeg = (rotDeg + 270) % 360;
+                                    const nextRot = (nextDeg * Math.PI) / 180;
+                                    dispatchHistory({
+                                      type: 'COMMIT',
+                                      next: {
+                                        ...present,
+                                        objects: objects.map((o) =>
+                                          o.id === selectedObj.id
+                                            ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
+                                            : o
+                                        ),
+                                      },
+                                    });
+                                  }}
+                                  className="px-2 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
+                                >
+                                  -90°
+                                </button>
+                                <button
+                                  disabled={isLocked}
+                                  onClick={() => {
+                                    const snappedDeg = (Math.round(rotDeg / 90) * 90) % 360;
+                                    const nextRot = (snappedDeg * Math.PI) / 180;
+                                    dispatchHistory({
+                                      type: 'COMMIT',
+                                      next: {
+                                        ...present,
+                                        objects: objects.map((o) =>
+                                          o.id === selectedObj.id
+                                            ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
+                                            : o
+                                        ),
+                                      },
+                                    });
+                                  }}
+                                  className="px-2 h-6 text-[10px] bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
+                                  title="最も近い90度単位の角度へ合わせる"
+                                >
+                                  直角補正
+                                </button>
+                                <button
+                                  disabled={isLocked}
+                                  onClick={() => {
+                                    const nextDeg = (rotDeg + 90) % 360;
+                                    const nextRot = (nextDeg * Math.PI) / 180;
+                                    dispatchHistory({
+                                      type: 'COMMIT',
+                                      next: {
+                                        ...present,
+                                        objects: objects.map((o) =>
+                                          o.id === selectedObj.id
+                                            ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
+                                            : o
+                                        ),
+                                      },
+                                    });
+                                  }}
+                                  className="px-2 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
+                                >
+                                  +90°
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            onClick={() => duplicateObject(selectedObj)}
+                            className="flex items-center justify-center gap-1.5 h-7 text-[11px] font-medium bg-[#22252c] hover:bg-[#2c303a] text-[#dce0e6] border border-[#343944] rounded-[2px] transition-colors cursor-pointer"
+                          >
+                            <Copy size={12} /> 複製
+                          </button>
+                          <button
+                            onClick={() => deleteObject(selectedObj.id)}
+                            disabled={isLocked}
+                            className="flex items-center justify-center gap-1.5 h-7 text-[11px] font-medium bg-[#271818] hover:bg-[#3a2121] text-[#eab0b0] border border-[#4e2d2d] rounded-[2px] transition-colors cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
+                          >
+                            <Trash2 size={12} /> 削除
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })() : selectedObjects.length > 1 ? (() => {
+                    const lockedSelCount = selectedObjects.filter((o) => o.locked).length;
+                    const unlockedSelCount = selectedObjects.length - lockedSelCount;
+                    const allLocked = unlockedSelCount === 0;
+                    return (
+                      <div className="flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#cfd4dc]">
+                            移動可能 <strong className="font-mono text-[#d97706]">{unlockedSelCount}</strong>件
+                            {lockedSelCount > 0 && (
+                              <span className="text-[#8e95a2] ml-1.5">(ロック {lockedSelCount}件)</span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#8e95a2] leading-relaxed">
+                          盤面上で選択中のどれか1つをドラッグすると、未ロックの{unlockedSelCount}件を相対位置を保ったままごっそり一括移動できます。
+                        </div>
+
+                        <div className="flex flex-col gap-2 py-2 border-y border-[#24272f]">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">一括高さ</span>
+                            <div className="flex items-center gap-1 flex-wrap justify-end">
+                              <button
+                                disabled={allLocked}
+                                onClick={() => adjustSelectedHeight(-0.5)}
+                                className="px-1.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                              >
+                                -0.5m
+                              </button>
+                              <button
+                                disabled={allLocked}
+                                onClick={() => adjustSelectedHeight(-0.1)}
+                                className="px-1.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                              >
+                                -0.1m
+                              </button>
+                              <button
+                                disabled={allLocked}
+                                onClick={() => adjustSelectedHeight(0.1)}
+                                className="px-1.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                              >
+                                +0.1m
+                              </button>
+                              <button
+                                disabled={allLocked}
+                                onClick={() => adjustSelectedHeight(0.5)}
+                                className="px-1.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                              >
+                                +0.5m
+                              </button>
+                              <button
+                                disabled={allLocked}
+                                onClick={() => adjustSelectedHeight('zero')}
+                                className="px-1.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                                title="全員を地面(0m)へ戻す"
+                              >
+                                0m
+                              </button>
+                              <button
+                                disabled={allLocked}
+                                onClick={snapSelectedToSurface}
+                                className="px-1.5 h-6 text-[10px] bg-[#222018] hover:bg-[#2f2b1d] text-[#e2c285] border border-[#4a4129] rounded-[2px] cursor-pointer disabled:opacity-35"
+                                title="各自の足元にある橋や縁側の段差面へ乗せる"
+                              >
+                                段差乗せ
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">一括回転（重心基準）</span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                disabled={allLocked}
+                                onClick={() => rotateSelectedGroup(-90)}
+                                className="px-2.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                              >
+                                -90°
+                              </button>
+                              <button
+                                disabled={allLocked}
+                                onClick={() => rotateSelectedGroup(90)}
+                                className="px-2.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
+                              >
+                                +90°
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            onClick={duplicateSelectedObjects}
+                            className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium bg-[#22252c] hover:bg-[#2c303a] text-[#dce0e6] border border-[#343944] rounded-[2px] transition-colors cursor-pointer"
+                          >
+                            <Copy size={11} /> 複製
+                          </button>
+                          <button
+                            onClick={() => toggleLockObjects(selectedIds, !allLocked)}
+                            className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] border border-[#3a3629] rounded-[2px] transition-colors cursor-pointer"
+                          >
+                            {allLocked ? <Unlock size={11} /> : <Lock size={11} />}
+                            {allLocked ? '解除' : 'ロック'}
+                          </button>
+                          <button
+                            onClick={deleteSelectedObjects}
+                            disabled={allLocked}
+                            className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium bg-[#271818] hover:bg-[#3a2121] text-[#eab0b0] border border-[#4e2d2d] rounded-[2px] transition-colors cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
+                          >
+                            <Trash2 size={11} /> 削除
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })() : (
+                    <div className="text-[11px] text-[#6d7480] py-1 leading-relaxed">
+                      盤面や一覧で選択、または「範囲選択」や「Shift+クリック」で複数選んで一括移動できます。
+                    </div>
+                  )}
+                </div>
+
+                {/* 種類別タブ＆グループ管理リスト */}
+                {objects.length > 0 ? (
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">
+                        種類別グループ管理 <span className="font-mono tabular-nums text-[#cfd4dc] ml-1">({objects.length})</span>
+                      </h3>
+                      {activeTab === 'all' && groupedTypes.length > 1 && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setCollapsedGroups({})}
+                            className="px-1.5 py-0.5 text-[10px] bg-[#1a1c21] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2b2e37] rounded-[2px] cursor-pointer"
+                          >
+                            全開
+                          </button>
+                          <button
+                            onClick={() => {
+                              const next: Partial<Record<ObjType, boolean>> = {};
+                              groupedTypes.forEach(([t]) => {
+                                next[t] = true;
+                              });
+                              setCollapsedGroups(next);
+                            }}
+                            className="px-1.5 py-0.5 text-[10px] bg-[#1a1c21] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2b2e37] rounded-[2px] cursor-pointer"
+                          >
+                            全閉
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 種類別フィルタタブ */}
+                    <div className="flex flex-wrap gap-1 bg-[#0e1013] p-1 border border-[#24272f] rounded-[2px]">
+                      <button
+                        onClick={() => setActiveTab('all')}
+                        className={`px-2 py-1 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                          activeTab === 'all'
+                            ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                            : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
+                        }`}
+                      >
+                        すべて <span className="font-mono tabular-nums ml-0.5">{objects.length}</span>
+                      </button>
+                      {groupedTypes.map(([type, list]) => (
+                        <button
+                          key={type}
+                          onClick={() => setActiveTab(activeTab === type ? 'all' : type)}
+                          className={`px-2 py-1 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                            activeTab === type
+                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                              : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
+                          }`}
+                        >
+                          {ITEM_NAMES[type]} <span className="font-mono tabular-nums text-[#d97706] ml-0.5">{list.length}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* グループ別アコーディオン一覧 */}
+                    <div className="flex flex-col gap-2">
+                      {groupedTypes
+                        .filter(([type]) => activeTab === 'all' || activeTab === type)
+                        .map(([type, list]) => {
+                          const isCollapsed = activeTab === 'all' && Boolean(collapsedGroups[type]);
+                          const allGroupLocked = list.every((o) => o.locked);
+
+                          return (
+                            <div
+                              key={type}
+                              className="border border-[#272a32] rounded-[2px] bg-[#15171c] overflow-hidden"
+                            >
+                              {/* グループヘッダー */}
+                              <div
+                                onClick={() => {
+                                  if (activeTab !== 'all') return;
+                                  setCollapsedGroups((prev) => ({ ...prev, [type]: !prev[type] }));
+                                }}
+                                className={`w-full px-2.5 py-1.5 bg-[#1b1d23] flex items-center justify-between text-left border-b ${
+                                  isCollapsed ? 'border-transparent' : 'border-[#262932]'
+                                } ${activeTab === 'all' ? 'hover:bg-[#22252d] cursor-pointer' : 'cursor-default'}`}
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  {activeTab === 'all' &&
+                                    (isCollapsed ? (
+                                      <ChevronRight size={13} className="text-[#8e95a2]" />
+                                    ) : (
+                                      <ChevronDown size={13} className="text-[#8e95a2]" />
+                                    ))}
+                                  <span className="text-[11px] font-semibold text-[#e5e7eb]">
+                                    {ITEM_NAMES[type]}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const ids = list.map((o) => o.id);
+                                      setSelectedIds((prev) =>
+                                        e.shiftKey ? Array.from(new Set([...prev, ...ids])) : ids
+                                      );
+                                    }}
+                                    className="px-1.5 py-0.5 text-[9px] bg-[#22252d] hover:bg-[#2e323c] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
+                                    title="この種類のオブジェクトをすべて選択（Shift追加対応）"
+                                  >
+                                    全選択
+                                  </button>
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleLockObjects(
+                                        list.map((o) => o.id),
+                                        !allGroupLocked
+                                      );
+                                    }}
+                                    className={`p-1 rounded-[2px] border cursor-pointer ${
+                                      allGroupLocked
+                                        ? 'bg-[#2b2314] border-[#664b1e] text-[#f59e0b]'
+                                        : 'bg-[#22252d] hover:bg-[#2e323c] border-[#323742] text-[#9ca3af] hover:text-[#e5e7eb]'
+                                    }`}
+                                    title={allGroupLocked ? 'この種類をすべてロック解除' : 'この種類をすべてロック'}
+                                  >
+                                    {allGroupLocked ? <Lock size={10} /> : <Unlock size={10} />}
+                                  </button>
+                                  <span className="text-[10px] font-mono tabular-nums text-[#d97706] font-semibold min-w-[26px] text-right">
+                                    {list.length}個
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* グループ内の個別アイテム */}
+                              {!isCollapsed && (
+                                <div className="divide-y divide-[#20232b]">
+                                  {list.map((obj, idxInGroup) => {
+                                    const isSel = selectedIdSet.has(obj.id);
+                                    const isDrag = obj.id === draggingId || (Boolean(draggingId) && isSel && !obj.locked);
+                                    const rotDeg = ((Math.round((obj.rotation[1] * 180) / Math.PI) % 360) + 360) % 360;
+
+                                    return (
+                                      <div
+                                        key={obj.id}
+                                        onClick={(e) => {
+                                          if (e.shiftKey) {
+                                            setSelectedIds((prev) =>
+                                              prev.includes(obj.id)
+                                                ? prev.filter((id) => id !== obj.id)
+                                                : [...prev, obj.id]
+                                            );
+                                          } else {
+                                            setSelectedIds((prev) =>
+                                              prev.length === 1 && prev[0] === obj.id ? [] : [obj.id]
+                                            );
+                                          }
+                                        }}
+                                        className={`px-2.5 py-2 transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                          isSel
+                                            ? 'bg-[#23211b] shadow-[inset_2px_0_0_#d97706]'
+                                            : isDrag
+                                              ? 'bg-[#1c2128]'
+                                              : 'hover:bg-[#1a1c22]'
+                                        }`}
+                                      >
+                                        <div className="min-w-0 flex flex-col gap-0.5">
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[11px] font-mono tabular-nums font-semibold text-[#d97706]">
+                                              #{String(idxInGroup + 1).padStart(2, '0')}
+                                            </span>
+                                            {obj.locked && (
+                                              <Lock size={10} className="text-[#f59e0b] shrink-0" />
+                                            )}
+                                            <span className="text-[11px] font-mono tabular-nums text-[#cfd4dc]">
+                                              {obj.type === 'namakoWall'
+                                                ? `W ${getNamakoLength(obj).toFixed(1)}m · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`
+                                                : `S ${obj.scale.toFixed(1)} · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`}
+                                            </span>
+                                          </div>
+                                          <div className="text-[10px] font-mono tabular-nums text-[#7c8390]">
+                                            X {obj.position[0].toFixed(1)} / Y {obj.position[1].toFixed(2)} / Z {obj.position[2].toFixed(1)}
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              toggleLockObjects([obj.id]);
+                                            }}
+                                            className={`p-1 border rounded-[2px] transition-colors cursor-pointer ${
+                                              obj.locked
+                                                ? 'bg-[#2b2314] border-[#664b1e] text-[#f59e0b] hover:bg-[#382d19]'
+                                                : 'bg-[#1f2228] hover:bg-[#2c303a] border-[#2f343f] text-[#8e95a2] hover:text-[#f3f4f6]'
+                                            }`}
+                                            title={obj.locked ? 'ロック解除' : '誤移動防止のためロック'}
+                                          >
+                                            {obj.locked ? <Lock size={12} /> : <Unlock size={12} />}
+                                          </button>
+                                          <button
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              duplicateObject(obj);
+                                            }}
+                                            className="p-1 bg-[#1f2228] hover:bg-[#2c303a] border border-[#2f343f] rounded-[2px] text-[#9ca3af] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+                                            title="複製"
+                                          >
+                                            <Copy size={12} />
+                                          </button>
+                                          <button
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              deleteObject(obj.id);
+                                            }}
+                                            disabled={Boolean(obj.locked)}
+                                            className="p-1 bg-[#221717] hover:bg-[#362020] border border-[#442a2a] rounded-[2px] text-[#c78d8d] hover:text-[#fca5a5] transition-colors cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
+                                            title={obj.locked ? 'ロック中は削除できません' : '削除'}
+                                          >
+                                            <Trash2 size={12} />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center text-[#6d7480] text-[11px] py-6 border border-dashed border-[#2b2e37] rounded-[2px] bg-[#15171b]">
+                    配置されたオブジェクトはありません
+                  </div>
+                )}
+              </>
+            ) : (
+              /* === 地面カスタマイズパネル（全体調整＆部分ペイント） === */
+              <div className="flex flex-col gap-3.5">
+                {/* 1. 地面全体設定（下地ベース） */}
+                <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">地面全体の設定（下地ベース）</span>
+                    <button
+                      onClick={resetGroundConfig}
+                      className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
+                      title="下地の質感・色・明るさを初期値に戻す"
+                    >
+                      <RotateCcw size={10} /> 初期化
+                    </button>
+                  </div>
+
+                  {/* 質感選択 */}
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] text-[#9ca3af] font-medium">質感</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {GROUND_KINDS.map((kind) => (
+                        <button
+                          key={kind}
+                          onClick={() => commitGroundConfig({ texture: kind })}
+                          className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                            groundConfig.texture === kind
+                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                              : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                          }`}
+                        >
+                          {GROUND_TEXTURE_LABELS[kind]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 色調スウォッチ＆カラーピッカー */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-[#9ca3af] font-medium">色調</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
+                          {groundConfig.color}
+                        </span>
+                        <input
+                          type="color"
+                          value={groundConfig.color}
+                          onPointerDown={() => {
+                            if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                          }}
+                          onBlur={() => finishDragGesture()}
+                          onChange={(e) => {
+                            dispatchHistory({
+                              type: 'TRANSIENT',
+                              next: {
+                                ...present,
+                                groundConfig: { ...groundConfig, color: e.target.value },
+                              },
+                            });
+                          }}
+                          className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {GROUND_COLOR_SWATCHES.map((sw) => {
+                        const active = groundConfig.color.toLowerCase() === sw.color.toLowerCase();
+                        return (
+                          <button
+                            key={sw.label}
+                            onClick={() => commitGroundConfig({ color: sw.color })}
+                            className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                            }`}
+                            title={sw.label}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
+                              style={{ backgroundColor: sw.color }}
+                            />
+                            <span className="truncate">{sw.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 明るさスライダー */}
+                  <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">明るさ</span>
+                    <input
+                      type="range"
+                      onPointerDown={() => {
+                        if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                      }}
+                      onPointerUp={() => finishDragGesture()}
+                      onBlur={() => finishDragGesture()}
+                      min="0.3"
+                      max="1.6"
+                      step="0.05"
+                      value={groundConfig.brightness}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        dispatchHistory({
+                          type: 'TRANSIENT',
+                          next: {
+                            ...present,
+                            groundConfig: { ...groundConfig, brightness: val },
+                          },
+                        });
+                      }}
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                      {Math.round(groundConfig.brightness * 100)}%
+                    </span>
+                  </div>
+                </div>
+
+                {/* 2. 部分カスタマイズ（エリア塗り分けブラシ） */}
+                <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">部分カスタマイズ（塗り分け）</span>
+                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc]">
+                      {groundTileCount} マス
+                    </span>
+                  </div>
+
+                  {/* ペイント / 消しゴム 切替＋実行ボタン */}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => {
+                        setPlacingType(null);
+                        setHoverPoint(null);
+                        setBrushTool('paint');
+                        setGroundPaintMode(true);
+                      }}
+                      className={`h-7 text-[11px] font-medium rounded-[2px] border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        groundPaintMode && brushTool === 'paint'
+                          ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                          : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
+                      }`}
+                    >
+                      <Paintbrush size={12} /> 部分ペイント
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPlacingType(null);
+                        setHoverPoint(null);
+                        setBrushTool('erase');
+                        setGroundPaintMode(true);
+                      }}
+                      className={`h-7 text-[11px] font-medium rounded-[2px] border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        groundPaintMode && brushTool === 'erase'
+                          ? 'bg-[#2d1b1b] text-[#fca5a5] border-[#6b3434] border-b-2 border-b-[#ef4444]'
+                          : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
+                      }`}
+                    >
+                      <Eraser size={12} /> 消しゴム
+                    </button>
+                  </div>
+
+                  {groundPaintMode && (
+                    <button
+                      onClick={() => {
+                        setGroundPaintMode(false);
+                        setHoverCell(null);
+                      }}
+                      className="h-7 text-[11px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#21242c] hover:bg-[#2a2e38] text-[#e5e7eb] transition-colors cursor-pointer"
+                    >
+                      選択・移動モードへ戻る (Esc)
+                    </button>
+                  )}
+
+                  {/* ブラシサイズ */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">範囲サイズ</span>
+                    <div className="grid grid-cols-3 gap-1 flex-1">
+                      {([1, 3, 5] as BrushSize[]).map((sz) => (
+                        <button
+                          key={sz}
+                          onClick={() => setBrushSize(sz)}
+                          className={`h-6 text-[10px] font-mono tabular-nums rounded-[2px] border transition-colors cursor-pointer ${
+                            brushSize === sz
+                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                              : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                          }`}
+                        >
+                          {sz}×{sz}m
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* ブラシ質感 */}
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-[#9ca3af] font-medium">塗る質感</span>
+                      <button
+                        onClick={() => setBrushConfig({ ...groundConfig })}
+                        className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
+                        title="全体設定の質感・色・明るさをブラシへコピー"
+                      >
+                        全体設定を引用
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {GROUND_KINDS.map((kind) => (
+                        <button
+                          key={kind}
+                          onClick={() => {
+                            setBrushConfig((prev) => ({ ...prev, texture: kind }));
+                            setBrushTool('paint');
+                          }}
+                          className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                            brushConfig.texture === kind
+                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                              : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                          }`}
+                        >
+                          {GROUND_TEXTURE_LABELS[kind]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* ブラシ色調 */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-[#9ca3af] font-medium">塗る色調</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
+                          {brushConfig.color}
+                        </span>
+                        <input
+                          type="color"
+                          value={brushConfig.color}
+                          onChange={(e) => {
+                            setBrushConfig((prev) => ({ ...prev, color: e.target.value }));
+                            setBrushTool('paint');
+                          }}
+                          className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {GROUND_COLOR_SWATCHES.map((sw) => {
+                        const active = brushConfig.color.toLowerCase() === sw.color.toLowerCase();
+                        return (
+                          <button
+                            key={sw.label}
+                            onClick={() => {
+                              setBrushConfig((prev) => ({ ...prev, color: sw.color }));
+                              setBrushTool('paint');
+                            }}
+                            className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                            }`}
+                            title={sw.label}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
+                              style={{ backgroundColor: sw.color }}
+                            />
+                            <span className="truncate">{sw.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* ブラシ明るさ */}
+                  <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">明るさ</span>
+                    <input
+                      type="range"
+                      min="0.3"
+                      max="1.6"
+                      step="0.05"
+                      value={brushConfig.brightness}
+                      onChange={(e) => {
+                        setBrushConfig((prev) => ({ ...prev, brightness: parseFloat(e.target.value) }));
+                        setBrushTool('paint');
+                      }}
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                      {Math.round(brushConfig.brightness * 100)}%
+                    </span>
+                  </div>
+
+                  {/* 部分塗装全消去 */}
+                  <button
+                    onClick={clearAllGroundTiles}
+                    disabled={groundTileCount === 0}
+                    className="h-7 text-[11px] font-medium rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Trash2 size={12} /> 部分塗装をすべて消去
+                  </button>
+                </div>
+
+                {/* 3. 地上の下（外周ベース・モノトーン濃度） */}
+                <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">地上の下（背景モノトーン）</span>
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="w-3 h-3 rounded-[1px] border border-[#4b515e]"
+                        style={{ backgroundColor: backdropHex }}
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc]">
+                        {backdropTone}% · {backdropHex.toUpperCase()}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* モノトーンプリセット */}
+                  <div className="grid grid-cols-5 gap-1">
+                    {BACKDROP_PRESETS.map((preset) => {
+                      const active = backdropTone === preset.tone;
+                      const swatchHex = monotoneToneToHex(preset.tone);
+                      return (
+                        <button
+                          key={preset.label}
+                          onClick={() => setBackdropTone(preset.tone)}
+                          className={`flex items-center justify-center gap-1 h-6 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                              : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-[1px] border border-[#4b515e] shrink-0"
+                            style={{ backgroundColor: swatchHex }}
+                          />
+                          <span>{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 濃度スライダー */}
+                  <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">濃度</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={backdropTone}
+                      onChange={(e) => setBackdropTone(parseInt(e.target.value, 10))}
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                      {backdropTone}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          </>
+          ) : (
+          /* === 鑑賞・モーション専用サイドパネル === */
+          <div className="flex-1 overflow-y-auto p-3.5 dark-scrollbar flex flex-col gap-4 bg-[#121317]">
+            {/* 1. ドローンカメラ＆固定視点コントロール */}
+            <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">ドローン・視点モード</span>
+                <span className="text-[10px] font-mono text-[#d97706]">
+                  {showcaseCameraMode === 'fixed' ? 'MANUAL' : 'AUTO'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  onClick={() => setShowcaseCameraMode('fixed')}
+                  className={moduleBtn(showcaseCameraMode === 'fixed')}
+                >
+                  <Compass size={12} /> 固定・自由操作
+                </button>
+                <button
+                  onClick={() => setShowcaseCameraMode('orbitDrone')}
+                  className={moduleBtn(showcaseCameraMode === 'orbitDrone')}
+                >
+                  <Video size={12} /> 中心周回ドローン
+                </button>
+                <button
+                  onClick={() => setShowcaseCameraMode('lowDrone')}
+                  className={moduleBtn(showcaseCameraMode === 'lowDrone')}
+                >
+                  <Navigation size={12} /> 地上目線ツアー
+                </button>
+                <button
+                  onClick={() => setShowcaseCameraMode('followActor')}
+                  className={moduleBtn(showcaseCameraMode === 'followActor')}
+                >
+                  <Crosshair size={12} /> キャラ追従
+                </button>
+              </div>
+
+              {showcaseCameraMode === 'fixed' && (
+                <div className="flex flex-col gap-1.5 pt-1 border-t border-[#24272f]">
+                  <p className="text-[10px] text-[#8e95a2] leading-relaxed">
+                    左ドラッグで回転・右ドラッグで移動・ホイールでズーム。下の視点プリセットも使用できます。
+                  </p>
+                  <div className="grid grid-cols-3 gap-1">
+                    <button onClick={() => switchViewMode('street')} className={moduleBtn(false)}>
+                      <Eye size={11} /> 地上目線
+                    </button>
+                    <button onClick={() => switchViewMode('3d')} className={moduleBtn(false)}>
+                      <Box size={11} /> 3D俯瞰
+                    </button>
+                    <button onClick={() => switchViewMode('top')} className={moduleBtn(false)}>
+                      <MapIcon size={11} /> 真上
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {showcaseCameraMode === 'orbitDrone' && (
+                <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">高度</span>
+                    <input
+                      type="range"
+                      min="1.4"
+                      max="16.0"
+                      step="0.2"
+                      value={droneConfig.orbitHeight}
+                      onChange={(e) =>
+                        setDroneConfig((prev) => ({ ...prev, orbitHeight: parseFloat(e.target.value) }))
+                      }
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                      {droneConfig.orbitHeight.toFixed(1)}m
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">半径</span>
+                    <input
+                      type="range"
+                      min="6.0"
+                      max="24.0"
+                      step="0.5"
+                      value={droneConfig.orbitRadius}
+                      onChange={(e) =>
+                        setDroneConfig((prev) => ({ ...prev, orbitRadius: parseFloat(e.target.value) }))
+                      }
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                      {droneConfig.orbitRadius.toFixed(1)}m
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">速度</span>
+                    <input
+                      type="range"
+                      min="0.2"
+                      max="2.5"
+                      step="0.05"
+                      value={droneConfig.orbitSpeed}
+                      onChange={(e) =>
+                        setDroneConfig((prev) => ({ ...prev, orbitSpeed: parseFloat(e.target.value) }))
+                      }
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                      {droneConfig.orbitSpeed.toFixed(2)}x
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {showcaseCameraMode === 'lowDrone' && (
+                <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">低空高</span>
+                    <input
+                      type="range"
+                      min="1.2"
+                      max="6.0"
+                      step="0.1"
+                      value={droneConfig.lowHeight}
+                      onChange={(e) =>
+                        setDroneConfig((prev) => ({ ...prev, lowHeight: parseFloat(e.target.value) }))
+                      }
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                      {droneConfig.lowHeight.toFixed(1)}m
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">速度</span>
+                    <input
+                      type="range"
+                      min="0.2"
+                      max="2.5"
+                      step="0.05"
+                      value={droneConfig.lowSpeed}
+                      onChange={(e) =>
+                        setDroneConfig((prev) => ({ ...prev, lowSpeed: parseFloat(e.target.value) }))
+                      }
+                      className="industrial-slider flex-1"
+                    />
+                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                      {droneConfig.lowSpeed.toFixed(2)}x
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {showcaseCameraMode === 'followActor' && (
+                <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
+                  {actorObjects.length === 0 ? (
+                    <div className="text-[10px] text-[#7c8390]">
+                      庭園内に人物または馬が配置されていません。
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">対象</span>
+                        <select
+                          value={followTargetId ?? ''}
+                          onChange={(e) => {
+                            const nextId = e.target.value || null;
+                            setDroneConfig((prev) => ({ ...prev, followActorId: nextId }));
+                            if (nextId) setShowcaseActorId(nextId);
+                          }}
+                          className="flex-1 h-7 px-2 bg-[#13151a] border border-[#2c303a] rounded-[2px] text-[11px] text-[#e5e7eb] outline-none"
+                        >
+                          {actorObjects.map((act, idx) => (
+                            <option key={act.id} value={act.id}>
+                              #{idx + 1} {ITEM_NAMES[act.type]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">視点</span>
+                        <div className="grid grid-cols-4 gap-1 flex-1">
+                          {(['back', 'sideLeft', 'sideRight', 'front'] as FollowAngle[]).map((angle) => (
+                            <button
+                              key={angle}
+                              onClick={() => setDroneConfig((prev) => ({ ...prev, followAngle: angle }))}
+                              className={`h-6 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                                droneConfig.followAngle === angle
+                                  ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                  : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                              }`}
+                            >
+                              {FOLLOW_ANGLE_LABELS[angle]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">距離</span>
+                        <input
+                          type="range"
+                          min="2.5"
+                          max="10.0"
+                          step="0.2"
+                          value={droneConfig.followDistance}
+                          onChange={(e) =>
+                            setDroneConfig((prev) => ({ ...prev, followDistance: parseFloat(e.target.value) }))
+                          }
+                          className="industrial-slider flex-1"
+                        />
+                        <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                          {droneConfig.followDistance.toFixed(1)}m
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">高さ</span>
+                        <input
+                          type="range"
+                          min="1.1"
+                          max="5.5"
+                          step="0.1"
+                          value={droneConfig.followHeight}
+                          onChange={(e) =>
+                            setDroneConfig((prev) => ({ ...prev, followHeight: parseFloat(e.target.value) }))
+                          }
+                          className="industrial-slider flex-1"
+                        />
+                        <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                          {droneConfig.followHeight.toFixed(1)}m
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. 和風BGM・サウンド（内蔵和楽器 / 読込音楽データ） */}
+            <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2] flex items-center gap-1.5">
+                  <Music size={11} className="text-[#d97706]" />
+                  鑑賞BGM・和楽器サウンド
+                </span>
+                <span className="text-[10px] font-mono text-[#cfd4dc]">
+                  {!bgmEnabled
+                    ? '停止中'
+                    : bgmSource === 'custom' && customBgm
+                      ? '読込音源'
+                      : '箏・尺八'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setBgmEnabled((b) => !b)}
+                  className={moduleBtn(bgmEnabled)}
+                  title="鑑賞モードBGMの再生/停止"
+                >
+                  {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                  {bgmEnabled ? '再生中' : 'BGM再生'}
+                </button>
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <span className="text-[10px] text-[#9ca3af] shrink-0">音量</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.02"
+                    value={bgmVolume}
+                    onChange={(e) => setBgmVolume(parseFloat(e.target.value))}
+                    className="industrial-slider flex-1"
+                  />
+                  <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-8 text-right shrink-0">
+                    {Math.round(bgmVolume * 100)}%
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 pt-1 border-t border-[#24272f]">
+                <button
+                  onClick={() => setBgmSource('builtin')}
+                  className={moduleBtn(bgmSource === 'builtin')}
+                  title="内蔵の和楽器（お箏・尺八）風BGMを使用"
+                >
+                  内蔵：箏・尺八
+                </button>
+                <button
+                  onClick={() => {
+                    if (customBgm) setBgmSource('custom');
+                    else bgmFileInputRef.current?.click();
+                  }}
+                  className={moduleBtn(bgmSource === 'custom' && Boolean(customBgm))}
+                  title={customBgm ? `読込済み: ${customBgm.name}` : '手持ちの音楽ファイルを選択'}
+                >
+                  <FileAudio size={12} /> 読込音源
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => bgmFileInputRef.current?.click()}
+                  className="flex-1 h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#13151a] hover:bg-[#1f2228] text-[#cfd4dc] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  title="MP3 / WAV / OGG / M4A などの音楽ファイルを読み込む"
+                >
+                  <Upload size={11} /> 音楽データ読込 (MP3/WAV等)
+                </button>
+                {customBgm && (
+                  <button
+                    onClick={clearCustomBgm}
+                    className="h-7 w-7 flex items-center justify-center rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] cursor-pointer shrink-0"
+                    title="読み込んだ音楽データを解除"
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+                <input
+                  ref={bgmFileInputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"
+                  onChange={handleUploadBgmFile}
+                  className="hidden"
+                />
+              </div>
+
+              {customBgm && (
+                <div className="px-2 py-1 bg-[#13151a] border border-[#262932] rounded-[2px] flex items-center justify-between gap-2 text-[10px]">
+                  <span className="text-[#9ca3af] shrink-0">選択中</span>
+                  <span className="text-[#e5e7eb] font-mono truncate" title={customBgm.name}>
+                    {customBgm.name}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* 3. キャラクター・馬の再生＆一括設定 */}
+            <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">自律移動コントロール</span>
+                <span className="text-[10px] font-mono text-[#cfd4dc]">
+                  {motionPlaying ? '再生中' : '一時停止'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => setMotionPlaying((p) => !p)}
+                  className={moduleBtn(motionPlaying)}
+                >
+                  {motionPlaying ? <Pause size={12} /> : <Play size={12} />}
+                  {motionPlaying ? '一時停止' : '再生'}
+                </button>
+                <button
+                  onClick={() => setMotionResetTick((t) => t + 1)}
+                  className={moduleBtn(false)}
+                >
+                  <RotateCw size={12} /> 定位置へ戻す
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#24272f]">
+                <button
+                  onClick={enablePatrolForUnsetActors}
+                  disabled={actorObjects.length === 0}
+                  className="h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#3a3629] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                  title="未設定の人物・馬に自動で枠内巡回を設定します"
+                >
+                  未設定に自動巡回
+                </button>
+                <button
+                  onClick={stopAllActorsMotion}
+                  disabled={actorObjects.length === 0}
+                  className="h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#3b2626] bg-[#1b1414] hover:bg-[#2d1c1c] text-[#c78d8d] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                >
+                  全員を静止設定
+                </button>
+              </div>
+            </div>
+
+            {/* 3. 個別キャラクター・馬の設定 */}
+            <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">
+                  人物・馬の個別設定 ({actorObjects.length}体)
+                </span>
+              </div>
+
+              {actorObjects.length === 0 ? (
+                <div className="py-5 text-center text-[11px] text-[#7c8390] border border-dashed border-[#2c303a] rounded-[2px]">
+                  「設計・配置」から武士・大名・お姫様・馬を配置するとここで動きを設定できます。
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-1 max-h-32 overflow-y-auto dark-scrollbar pr-0.5">
+                    {actorObjects.map((act, idx) => {
+                      const active = selectedActor?.id === act.id;
+                      const kind = act.motion?.kind ?? 'none';
+                      const kindLabel = kind === 'patrol' ? '枠内巡回' : kind === 'route' ? 'ルート' : '静止';
+                      return (
+                        <button
+                          key={act.id}
+                          onClick={() => {
+                            setShowcaseActorId(act.id);
+                            setDroneConfig((prev) => ({ ...prev, followActorId: act.id }));
+                          }}
+                          className={`flex items-center justify-between px-2 h-7 text-[11px] rounded-[2px] border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                              : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                          }`}
+                        >
+                          <span className="truncate font-medium">
+                            #{idx + 1} {ITEM_NAMES[act.type]}
+                          </span>
+                          <span
+                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] ${
+                              kind === 'none'
+                                ? 'bg-[#1d2026] text-[#7c8390]'
+                                : 'bg-[#2b2113] text-[#f59e0b]'
+                            }`}
+                          >
+                            {kindLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedActor && (() => {
+                    const motion = selectedActor.motion ?? getDefaultMotionForType(selectedActor.type);
+                    const isPicking = pickingRouteActorId === selectedActor.id;
+                    return (
+                      <div className="pt-2 border-t border-[#24272f] flex flex-col gap-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-[#eef0f3]">
+                            {ITEM_NAMES[selectedActor.type]} の動き
+                          </span>
+                          <span className="text-[10px] font-mono text-[#8e95a2]">
+                            定位置 ({selectedActor.position[0].toFixed(1)}, {selectedActor.position[2].toFixed(1)})
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1">
+                          <button
+                            onClick={() => setActorMotionKind(selectedActor.id, 'none')}
+                            className={moduleBtn(motion.kind === 'none')}
+                          >
+                            <Square size={11} /> 静止
+                          </button>
+                          <button
+                            onClick={() => setActorMotionKind(selectedActor.id, 'patrol')}
+                            className={moduleBtn(motion.kind === 'patrol')}
+                          >
+                            <Scan size={11} /> 枠内巡回
+                          </button>
+                          <button
+                            onClick={() => setActorMotionKind(selectedActor.id, 'route')}
+                            className={moduleBtn(motion.kind === 'route')}
+                          >
+                            <Route size={11} /> ルート
+                          </button>
+                        </div>
+
+                        {motion.kind !== 'none' && (
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">移動速度</span>
+                            <input
+                              type="range"
+                              min="0.4"
+                              max="4.0"
+                              step="0.05"
+                              value={motion.speed}
+                              onChange={(e) =>
+                                updateActorMotion(selectedActor.id, (prev) => ({
+                                  ...prev,
+                                  speed: parseFloat(e.target.value),
+                                }))
+                              }
+                              className="industrial-slider flex-1"
+                            />
+                            <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-11 text-right">
+                              {motion.speed.toFixed(2)}m/s
+                            </span>
+                          </div>
+                        )}
+
+                        {motion.kind === 'patrol' && (
+                          <div className="flex flex-col gap-2 bg-[#13151a] border border-[#262932] rounded-[2px] p-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">横幅枠</span>
+                              <input
+                                type="range"
+                                min="1.5"
+                                max="15.0"
+                                step="0.5"
+                                value={motion.zoneHalfW}
+                                onChange={(e) =>
+                                  updateActorMotion(selectedActor.id, (prev) => ({
+                                    ...prev,
+                                    zoneHalfW: parseFloat(e.target.value),
+                                  }))
+                                }
+                                className="industrial-slider flex-1"
+                              />
+                              <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                                {(motion.zoneHalfW * 2).toFixed(0)}m
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">奥行枠</span>
+                              <input
+                                type="range"
+                                min="1.5"
+                                max="15.0"
+                                step="0.5"
+                                value={motion.zoneHalfD}
+                                onChange={(e) =>
+                                  updateActorMotion(selectedActor.id, (prev) => ({
+                                    ...prev,
+                                    zoneHalfD: parseFloat(e.target.value),
+                                  }))
+                                }
+                                className="industrial-slider flex-1"
+                              />
+                              <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
+                                {(motion.zoneHalfD * 2).toFixed(0)}m
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-[#7c8390] leading-relaxed">
+                              茶色の枠内を障害物を避けながら巡回し、橋や石畳の段差には自動で登ります。
+                            </p>
+                          </div>
+                        )}
+
+                        {motion.kind === 'route' && (
+                          <div className="flex flex-col gap-2 bg-[#13151a] border border-[#262932] rounded-[2px] p-2">
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                onClick={() =>
+                                  updateActorMotion(selectedActor.id, (prev) => ({
+                                    ...prev,
+                                    routeMode: 'pingpong',
+                                  }))
+                                }
+                                className={moduleBtn(motion.routeMode === 'pingpong')}
+                              >
+                                往復 (A↔B↔C)
+                              </button>
+                              <button
+                                onClick={() =>
+                                  updateActorMotion(selectedActor.id, (prev) => ({
+                                    ...prev,
+                                    routeMode: 'loop',
+                                  }))
+                                }
+                                className={moduleBtn(motion.routeMode === 'loop')}
+                              >
+                                周回 (A→B→C→A)
+                              </button>
+                            </div>
+
+                            <button
+                              onClick={() =>
+                                setPickingRouteActorId((cur) =>
+                                  cur === selectedActor.id ? null : selectedActor.id
+                                )
+                              }
+                              className={`h-8 px-2.5 text-[11px] font-medium rounded-[2px] border flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                                isPicking
+                                  ? 'bg-[#2d2110] text-[#fbbf24] border-[#d97706]'
+                                  : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#e4e6eb] border-[#303540]'
+                              }`}
+                            >
+                              <Crosshair size={12} />
+                              {isPicking ? '地点クリック受付中（再クリックで終了）' : '盤面クリックで地点(A→B→C)を追加'}
+                            </button>
+
+                            <div className="flex flex-col gap-1 max-h-28 overflow-y-auto dark-scrollbar">
+                              {motion.waypoints.map(([wx, wz], idx) => (
+                                <div
+                                  key={`${idx}-${wx}-${wz}`}
+                                  className="flex items-center justify-between px-2 py-1 bg-[#181a1f] border border-[#282b33] rounded-[2px] text-[10px]"
+                                >
+                                  <span className="font-mono text-[#e5e7eb]">
+                                    {String.fromCharCode(65 + (idx % 26))} ({wx.toFixed(1)}, {wz.toFixed(1)})
+                                  </span>
+                                  <button
+                                    onClick={() =>
+                                      updateActorMotion(selectedActor.id, (prev) => ({
+                                        ...prev,
+                                        waypoints: prev.waypoints.filter((_, i) => i !== idx),
+                                      }))
+                                    }
+                                    className="text-[#8e95a2] hover:text-[#fca5a5] cursor-pointer"
+                                    title="この地点を削除"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              ))}
+                              {motion.waypoints.length < 2 && (
+                                <div className="text-[10px] text-[#a5abb6]">
+                                  経由地を2点以上設定するとルート移動を開始します。
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                onClick={() =>
+                                  updateActorMotion(selectedActor.id, (prev) => ({
+                                    ...prev,
+                                    waypoints: prev.waypoints.slice(0, -1),
+                                  }))
+                                }
+                                disabled={motion.waypoints.length === 0}
+                                className="h-6 text-[10px] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] border border-[#2e323b] rounded-[2px] disabled:opacity-35 cursor-pointer"
+                              >
+                                末尾を1つ戻す
+                              </button>
+                              <button
+                                onClick={() =>
+                                  updateActorMotion(selectedActor.id, (prev, actor) => ({
+                                    ...prev,
+                                    waypoints: [
+                                      [
+                                        Math.round(actor.position[0] * 10) / 10,
+                                        Math.round(actor.position[2] * 10) / 10,
+                                      ],
+                                    ],
+                                  }))
+                                }
+                                className="h-6 text-[10px] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] border border-[#4a2b2b] rounded-[2px] cursor-pointer"
+                              >
+                                地点リセット
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </>
+              )}
+            </div>
+          </div>
+          )}
+        </aside>
+        )}
+      </div>
+
+      {/* === 確認ダイアログ（オールクリア / 新規プロジェクト / デフォルト読込） === */}
+      {confirmDialog && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setConfirmDialog(null)}
+        >
+          <div
+            className="w-[380px] max-w-[94vw] bg-[#131418] border border-[#3a3f4a] rounded-[2px] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 h-10 bg-[#181a1f] border-b border-[#282b33] flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[11px] font-bold tracking-[0.1em] text-[#e6e8ec]">
+                <AlertTriangle
+                  size={14}
+                  className={confirmDialog === 'loadDefault' ? 'text-[#d97706]' : 'text-[#e5a8a8]'}
+                />
+                <span>
+                  {confirmDialog === 'allClear'
+                    ? 'ALL CLEAR // 確認'
+                    : confirmDialog === 'newProject'
+                      ? 'NEW PROJECT // 確認'
+                      : 'DEFAULT PRESET // 確認'}
+                </span>
+              </div>
+              <button
+                onClick={() => setConfirmDialog(null)}
+                className="text-[#8b929e] hover:text-[#e6e8ec] cursor-pointer"
+                title="閉じる (Esc)"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5">
+              <p className="text-[13px] font-bold text-[#f3f4f6]">
+                {confirmDialog === 'allClear'
+                  ? '全部消去しますか？'
+                  : confirmDialog === 'newProject'
+                    ? '新規プロジェクトを開始しますか？'
+                    : 'デフォルト庭園を読み込みますか？'}
+              </p>
+              <p className="text-[11px] leading-relaxed text-[#9ca3af]">
+                {confirmDialog === 'allClear'
+                  ? `現在配置中のオブジェクト（${objects.length}件）と地面ペイント（${groundTileCount}マス）をすべて消去します。実行後も Ctrl+Z で元に戻せます。`
+                  : confirmDialog === 'newProject'
+                    ? `現在の配置（${objects.length}件）と地面ペイント（${groundTileCount}マス）をクリアし、何もない状態から新しく作成します。必要な場合は事前に「デフォルト保存」または「書出」を行ってください。`
+                    : `現在の作業内容（${objects.length}件）を、登録済みのデフォルト庭園へ置き換えます。`}
+              </p>
+            </div>
+
+            <div className="px-4 py-3 bg-[#101215] border-t border-[#20232a] flex items-center justify-end gap-2">
+              <button
+                onClick={() => setConfirmDialog(null)}
+                className="px-3 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] cursor-pointer"
+              >
+                キャンセル
+              </button>
+              {confirmDialog === 'allClear' && (
+                <button
+                  onClick={executeAllClear}
+                  className="px-3 h-7 text-[11px] font-semibold rounded-[2px] border border-[#6b3030] bg-[#3a1c1c] hover:bg-[#4d2424] text-[#f5c2c2] cursor-pointer"
+                >
+                  全部消去する
+                </button>
+              )}
+              {confirmDialog === 'newProject' && (
+                <button
+                  onClick={executeNewProject}
+                  className="px-3 h-7 text-[11px] font-semibold rounded-[2px] border border-[#6b3030] bg-[#3a1c1c] hover:bg-[#4d2424] text-[#f5c2c2] cursor-pointer"
+                >
+                  何もない状態で開始
+                </button>
+              )}
+              {confirmDialog === 'loadDefault' && (
+                <button
+                  onClick={executeLoadDefault}
+                  className="px-3 h-7 text-[11px] font-semibold rounded-[2px] border border-[#7c4a12] bg-[#d97706] hover:bg-[#b45309] text-[#111215] cursor-pointer"
+                >
+                  読み込む
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
