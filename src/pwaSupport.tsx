@@ -10,7 +10,7 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
-const INITIAL_WINDOW_SIZED_KEY = 'solid-japan-garden-studio:pwa-initial-sized-v1';
+const INITIAL_WINDOW_SIZED_KEY = 'solid-japan-garden-studio:pwa-initial-sized-v2';
 
 function checkIsStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -39,8 +39,8 @@ function applyInitialStandaloneWindowSize(force = false): void {
     }
   }
 
-  const targetW = Math.min(availW, Math.min(1760, Math.max(1280, Math.round(availW * 0.92))));
-  const targetH = Math.min(availH, Math.min(1000, Math.max(740, Math.round(availH * 0.92))));
+  const targetW = Math.min(availW, Math.max(1280, Math.round(availW * 0.90)));
+  const targetH = Math.min(availH, Math.max(740, Math.round(availH * 0.90)));
 
   const availLeft = screenObj.availLeft ?? 0;
   const availTop = screenObj.availTop ?? 0;
