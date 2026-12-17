@@ -688,6 +688,255 @@ export function getNamakoWallGeometries(
   return built;
 }
 
+export interface BukeYashikiGeoSet {
+  stoneBase: THREE.BufferGeometry;
+  woodDeck: THREE.BufferGeometry;
+  namakoBase: THREE.BufferGeometry;
+  shikkuiWall: THREE.BufferGeometry;
+  shojiLattice: THREE.BufferGeometry;
+  timberFrame: THREE.BufferGeometry;
+  kawaraRoof: THREE.BufferGeometry;
+}
+
+const bukeYashikiCache = new Map<string, BukeYashikiGeoSet>();
+
+export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
+  const width = Math.max(5.6, Math.min(24.0, Math.round(rawWidth * 10) / 10));
+  const key = width.toFixed(1);
+  const cached = bukeYashikiCache.get(key);
+  if (cached) return cached;
+
+  const extra = Math.max(0, width - 5.6);
+  const halfExtra = extra * 0.5;
+  const wingLen = 1.42 + halfExtra;
+  const wingCX = 1.58 + halfExtra * 0.5;
+  const halfSideWall = 2.22 + halfExtra;
+  const halfCornerPost = 2.28 + halfExtra;
+  const halfRoof = 2.84 + halfExtra;
+  const frontWingSpan = 1.4 + halfExtra;
+
+  const stoneBaseBlocks: BlockSpec[] = [
+    { pos: [0, 0.21, -0.15], size: [5.12 + extra, 0.42, 3.48], shade: 0.94, uvSeed: 1001 },
+    { pos: [0, 0.4, 1.56], size: [5.24 + extra, 0.08, 0.14], shade: 1.02, uvSeed: 1002 },
+    { pos: [0, 0.4, -1.86], size: [5.24 + extra, 0.08, 0.14], shade: 0.98, uvSeed: 1003 },
+    { pos: [-(2.56 + halfExtra), 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1004 },
+    { pos: [2.56 + halfExtra, 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1005 },
+    { pos: [-(2.42 + halfExtra), 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1006 },
+    { pos: [-1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1007 },
+    { pos: [1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1008 },
+    { pos: [2.42 + halfExtra, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1009 },
+    { pos: [0, 0.2, 1.88], size: [1.74, 0.4, 0.54], shade: 1.02, uvSeed: 1010 },
+    { pos: [0, 0.07, 2.28], size: [1.42, 0.14, 0.42], shade: 0.98, uvSeed: 1011 },
+    { pos: [-(1.85 + halfExtra * 0.5), 0.05, 1.98], size: [1.4 + halfExtra, 0.1, 0.22], shade: 0.95, uvSeed: 1012 },
+    { pos: [1.85 + halfExtra * 0.5, 0.05, 1.98], size: [1.4 + halfExtra, 0.1, 0.22], shade: 0.95, uvSeed: 1013 },
+  ];
+
+  const woodDeckBlocks: BlockSpec[] = [
+    { pos: [0, 0.48, 1.56], size: [5.16 + extra, 0.1, 0.52], shade: 0.98, uvSeed: 1020 },
+    { pos: [-(2.44 + halfExtra), 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1021 },
+    { pos: [2.44 + halfExtra, 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1022 },
+    { pos: [0, 0.5, 1.68], size: [1.76, 0.12, 0.62], shade: 1.03, uvSeed: 1023 },
+    { pos: [0, 0.36, 1.96], size: [1.62, 0.08, 0.24], shade: 0.96, uvSeed: 1024 },
+  ];
+
+  const namakoBaseBlocks: BlockSpec[] = [
+    { pos: [0, 0.9, -1.62], size: [4.62 + extra, 0.76, 0.28], shade: 0.96, uvSeed: 1030 },
+    { pos: [-halfSideWall, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1031 },
+    { pos: [halfSideWall, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1032 },
+    { pos: [-wingCX, 0.9, 1.32], size: [wingLen, 0.76, 0.28], shade: 1.0, uvSeed: 1033 },
+    { pos: [wingCX, 0.9, 1.32], size: [wingLen, 0.76, 0.28], shade: 1.0, uvSeed: 1034 },
+  ];
+
+  const shikkuiWallBlocks: BlockSpec[] = [
+    { pos: [0, 1.84, -1.62], size: [4.6 + extra, 1.12, 0.26], shade: 0.97, uvSeed: 1040 },
+    { pos: [-halfSideWall, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1041 },
+    { pos: [halfSideWall, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1042 },
+    { pos: [-wingCX, 1.84, 1.32], size: [wingLen, 1.12, 0.26], shade: 1.0, uvSeed: 1043 },
+    { pos: [wingCX, 1.84, 1.32], size: [wingLen, 1.12, 0.26], shade: 1.0, uvSeed: 1044 },
+    { pos: [0, 2.22, 1.32], size: [1.86, 0.36, 0.26], shade: 1.0, uvSeed: 1045 },
+    { pos: [-halfSideWall, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1046 },
+    { pos: [-halfSideWall, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1047 },
+    { pos: [-halfSideWall, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1048 },
+    { pos: [-halfSideWall, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1049 },
+    { pos: [halfSideWall, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1050 },
+    { pos: [halfSideWall, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1051 },
+    { pos: [halfSideWall, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1052 },
+    { pos: [halfSideWall, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1053 },
+  ];
+
+  const shojiLatticeBlocks: BlockSpec[] = [
+    { pos: [-0.42, 1.3, 1.34], size: [0.82, 1.48, 0.08], shade: 0.99, uvSeed: 1060 },
+    { pos: [0.42, 1.3, 1.3], size: [0.82, 1.48, 0.08], shade: 0.97, uvSeed: 1061 },
+    { pos: [-halfSideWall - 0.04, 1.66, -0.15], size: [0.08, 0.64, 1.28], shade: 0.98, uvSeed: 1064 },
+    { pos: [halfSideWall + 0.04, 1.66, -0.15], size: [0.08, 0.64, 1.28], shade: 0.98, uvSeed: 1065 },
+  ];
+
+  const timberFrameBlocks: BlockSpec[] = [
+    { pos: [-halfCornerPost, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1070 },
+    { pos: [halfCornerPost, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1071 },
+    { pos: [-halfCornerPost, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1072 },
+    { pos: [halfCornerPost, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1073 },
+    { pos: [-0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1074 },
+    { pos: [0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1075 },
+    { pos: [-0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1076 },
+    { pos: [0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1077 },
+    { pos: [-(2.42 + halfExtra), 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1078 },
+    { pos: [2.42 + halfExtra, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1079 },
+    { pos: [0, 1.28, 1.36], size: [4.74 + extra, 0.1, 0.34], shade: 0.98, uvSeed: 1080 },
+    { pos: [0, 2.38, 1.36], size: [4.84 + extra, 0.14, 0.34], shade: 0.98, uvSeed: 1081 },
+    { pos: [0, 2.38, -1.66], size: [4.84 + extra, 0.14, 0.34], shade: 0.96, uvSeed: 1082 },
+    { pos: [-halfCornerPost, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1083 },
+    { pos: [halfCornerPost, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1084 },
+    { pos: [-halfCornerPost, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1085 },
+    { pos: [halfCornerPost, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1086 },
+    { pos: [0, 2.04, 1.66], size: [1.96, 0.12, 0.72], shade: 1.0, uvSeed: 1087 },
+  ];
+
+  // 左右翼の格子出窓＆中間柱（延長に応じて自動配列）
+  const winCountPerWing = Math.max(1, Math.round(frontWingSpan / 1.55));
+  const bayWidth = frontWingSpan / winCountPerWing;
+  const winW = Math.min(1.05, bayWidth * 0.62);
+  for (let i = 0; i < winCountPerWing; i++) {
+    const offset = 0.88 + (i + 0.5) * bayWidth;
+    for (const sign of [-1, 1] as const) {
+      const wx = sign * offset;
+      shojiLatticeBlocks.push({
+        pos: [wx, 1.66, 1.37],
+        size: [winW, 0.64, 0.08],
+        shade: 1.0,
+        uvSeed: 1130 + i * 2 + (sign > 0 ? 1 : 0),
+      });
+      timberFrameBlocks.push(
+        { pos: [wx, 1.98, 1.4], size: [winW + 0.08, 0.06, 0.12], shade: 0.95, uvSeed: 1160 + i * 4 },
+        { pos: [wx, 1.34, 1.4], size: [winW + 0.08, 0.06, 0.12], shade: 0.95, uvSeed: 1161 + i * 4 }
+      );
+    }
+    if (i > 0) {
+      const px = 0.88 + i * bayWidth;
+      timberFrameBlocks.push(
+        { pos: [-px, 1.45, 1.36], size: [0.15, 1.96, 0.16], shade: 0.96, uvSeed: 1180 + i },
+        { pos: [px, 1.45, 1.36], size: [0.15, 1.96, 0.16], shade: 0.96, uvSeed: 1190 + i },
+        { pos: [-px, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1200 + i },
+        { pos: [px, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1205 + i }
+      );
+    }
+  }
+
+  // 背面の中間柱
+  const backSegs = Math.max(2, Math.round((4.56 + extra) / 1.8));
+  for (let i = 1; i < backSegs; i++) {
+    const bx = -halfCornerPost + (i / backSegs) * (halfCornerPost * 2);
+    timberFrameBlocks.push({
+      pos: [bx, 1.45, -1.66],
+      size: [0.15, 1.96, 0.16],
+      shade: 0.94,
+      uvSeed: 1220 + i,
+    });
+  }
+
+  // 垂木（正面・背面軒裏）
+  const rafterSpan = 4.8 + extra;
+  const rafterCount = Math.max(7, Math.round(rafterSpan / 0.8) + 1);
+  for (let i = 0; i < rafterCount; i++) {
+    const rx = -rafterSpan * 0.5 + (i / (rafterCount - 1)) * rafterSpan;
+    timberFrameBlocks.push(
+      {
+        pos: [rx, 2.34, 1.66],
+        size: [0.09, 0.08, 0.72],
+        rot: [0.46, 0, 0],
+        shade: 0.92,
+        uvSeed: 1250 + i,
+      },
+      {
+        pos: [rx, 2.34, -1.96],
+        size: [0.09, 0.08, 0.72],
+        rot: [-0.46, 0, 0],
+        shade: 0.9,
+        uvSeed: 1300 + i,
+      }
+    );
+  }
+
+  const roofPrisms: MiterPrismSpec[] = [
+    {
+      profile: [
+        [3.26, -0.15],
+        [2.24, 1.88],
+        [2.38, 1.94],
+        [3.42, -0.15],
+      ],
+      xLeft: () => -halfRoof,
+      xRight: () => halfRoof,
+      shade: 1.0,
+    },
+    {
+      profile: [
+        [3.42, -0.15],
+        [2.38, -2.24],
+        [2.24, -2.18],
+        [3.26, -0.15],
+      ],
+      xLeft: () => -halfRoof,
+      xRight: () => halfRoof,
+      shade: 0.95,
+    },
+    {
+      profile: [
+        [2.42, 1.34],
+        [1.98, 2.26],
+        [2.1, 2.32],
+        [2.54, 1.34],
+      ],
+      xLeft: () => -1.16,
+      xRight: () => 1.16,
+      shade: 1.03,
+    },
+  ];
+
+  const roofBlocks: BlockSpec[] = [
+    { pos: [0, 3.48, -0.15], size: [5.76 + extra, 0.16, 0.28], shade: 0.94, uvSeed: 1110 },
+    { pos: [0, 3.59, -0.15], size: [5.84 + extra, 0.12, 0.18], shade: 1.05, uvSeed: 1111 },
+    { pos: [-(2.88 + halfExtra), 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1112 },
+    { pos: [2.88 + halfExtra, 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1113 },
+    { pos: [-(2.8 + halfExtra), 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1114 },
+    { pos: [2.8 + halfExtra, 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1115 },
+    { pos: [-(2.8 + halfExtra), 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1116 },
+    { pos: [2.8 + halfExtra, 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1117 },
+    { pos: [0, 2.55, 1.38], size: [2.36, 0.1, 0.18], shade: 1.04, uvSeed: 1118 },
+    { pos: [-1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1119 },
+    { pos: [1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1120 },
+  ];
+
+  const built: BukeYashikiGeoSet = {
+    stoneBase: buildMergedBlocks(stoneBaseBlocks, 0.95),
+    woodDeck: buildMergedBlocks(woodDeckBlocks, 1.05),
+    namakoBase: buildMergedBlocks(namakoBaseBlocks, 0.92),
+    shikkuiWall: buildMergedBlocks(shikkuiWallBlocks, 0.85),
+    shojiLattice: buildMergedBlocks(shojiLatticeBlocks, 1.1),
+    timberFrame: buildMergedBlocks(timberFrameBlocks, 1.0),
+    kawaraRoof: buildMixedPart(roofPrisms, roofBlocks, 0.95),
+  };
+
+  if (bukeYashikiCache.size > 32) {
+    const firstKey = bukeYashikiCache.keys().next().value;
+    if (firstKey) {
+      const old = bukeYashikiCache.get(firstKey);
+      if (old) {
+        old.stoneBase.dispose();
+        old.woodDeck.dispose();
+        old.namakoBase.dispose();
+        old.shikkuiWall.dispose();
+        old.shojiLattice.dispose();
+        old.timberFrame.dispose();
+        old.kawaraRoof.dispose();
+      }
+      bukeYashikiCache.delete(firstKey);
+    }
+  }
+  bukeYashikiCache.set(key, built);
+  return built;
+}
+
 export interface GardenGeometries {
   tree: {
     trunk: THREE.BufferGeometry;
@@ -852,6 +1101,19 @@ export interface GardenGeometries {
     bambooBlind: THREE.BufferGeometry;
     crimsonTrim: THREE.BufferGeometry;
     goldTrim: THREE.BufferGeometry;
+  };
+  hinomiYagura: {
+    stoneBase: THREE.BufferGeometry;
+    timberFrame: THREE.BufferGeometry;
+    plankDeck: THREE.BufferGeometry;
+    kawaraRoof: THREE.BufferGeometry;
+    bellBrass: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
+  hashigo: {
+    rails: THREE.BufferGeometry;
+    rungs: THREE.BufferGeometry;
+    bindings: THREE.BufferGeometry;
   };
 }
 
@@ -1648,197 +1910,7 @@ export function getGardenGeometries(): GardenGeometries {
       moss: buildMergedBlocks(ishiMossBlocks, 1.1),
     },
     namakoWall: getNamakoWallGeometries(4.0, 'free', 'free', false, false),
-    bukeYashiki: (() => {
-      // === 17. 武家屋敷 (5.6m×4.6m×3.6m 正面+Z・海鼠壁腰壁・式台玄関・切妻本瓦葺) ===
-      const stoneBaseBlocks: BlockSpec[] = [
-        // 切石積みの基壇
-        { pos: [0, 0.21, -0.15], size: [5.12, 0.42, 3.48], shade: 0.94, uvSeed: 1001 },
-        // 基壇外周の葛石リム
-        { pos: [0, 0.4, 1.56], size: [5.24, 0.08, 0.14], shade: 1.02, uvSeed: 1002 },
-        { pos: [0, 0.4, -1.86], size: [5.24, 0.08, 0.14], shade: 0.98, uvSeed: 1003 },
-        { pos: [-2.56, 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1004 },
-        { pos: [2.56, 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1005 },
-        // 縁側下の束石（独立基礎石）
-        { pos: [-2.42, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1006 },
-        { pos: [-1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1007 },
-        { pos: [1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1008 },
-        { pos: [2.42, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1009 },
-        // 玄関式台前の沓脱石・踏石
-        { pos: [0, 0.2, 1.88], size: [1.74, 0.4, 0.54], shade: 1.02, uvSeed: 1010 },
-        { pos: [0, 0.07, 2.28], size: [1.42, 0.14, 0.42], shade: 0.98, uvSeed: 1011 },
-        // 玄関脇の左右雨落ち縁石
-        { pos: [-1.85, 0.05, 1.98], size: [1.4, 0.1, 0.22], shade: 0.95, uvSeed: 1012 },
-        { pos: [1.85, 0.05, 1.98], size: [1.4, 0.1, 0.22], shade: 0.95, uvSeed: 1013 },
-      ];
-
-      const woodDeckBlocks: BlockSpec[] = [
-        // 建物縁側（正面・左右）
-        { pos: [0, 0.48, 1.56], size: [5.16, 0.1, 0.52], shade: 0.98, uvSeed: 1020 },
-        { pos: [-2.44, 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1021 },
-        { pos: [2.44, 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1022 },
-        // 玄関式台板張り
-        { pos: [0, 0.5, 1.68], size: [1.76, 0.12, 0.62], shade: 1.03, uvSeed: 1023 },
-        { pos: [0, 0.36, 1.96], size: [1.62, 0.08, 0.24], shade: 0.96, uvSeed: 1024 },
-      ];
-
-      const namakoBaseBlocks: BlockSpec[] = [
-        // 背面腰壁（海鼠壁）
-        { pos: [0, 0.9, -1.62], size: [4.62, 0.76, 0.28], shade: 0.96, uvSeed: 1030 },
-        // 左側面腰壁
-        { pos: [-2.22, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1031 },
-        // 右側面腰壁
-        { pos: [2.22, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1032 },
-        // 正面左右袖の海鼠壁（玄関左右）
-        { pos: [-1.58, 0.9, 1.32], size: [1.42, 0.76, 0.28], shade: 1.0, uvSeed: 1033 },
-        { pos: [1.58, 0.9, 1.32], size: [1.42, 0.76, 0.28], shade: 1.0, uvSeed: 1034 },
-      ];
-
-      const shikkuiWallBlocks: BlockSpec[] = [
-        // 主躯体上部白漆喰壁
-        { pos: [0, 1.84, -1.62], size: [4.6, 1.12, 0.26], shade: 0.97, uvSeed: 1040 },
-        { pos: [-2.22, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1041 },
-        { pos: [2.22, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1042 },
-        // 正面袖壁上部＋欄間部
-        { pos: [-1.58, 1.84, 1.32], size: [1.42, 1.12, 0.26], shade: 1.0, uvSeed: 1043 },
-        { pos: [1.58, 1.84, 1.32], size: [1.42, 1.12, 0.26], shade: 1.0, uvSeed: 1044 },
-        { pos: [0, 2.22, 1.32], size: [1.86, 0.36, 0.26], shade: 1.0, uvSeed: 1045 },
-        // 左右妻側（切妻の白い三角形段積み）
-        { pos: [-2.22, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1046 },
-        { pos: [-2.22, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1047 },
-        { pos: [-2.22, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1048 },
-        { pos: [-2.22, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1049 },
-        { pos: [2.22, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1050 },
-        { pos: [2.22, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1051 },
-        { pos: [2.22, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1052 },
-        { pos: [2.22, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1053 },
-      ];
-
-      const shojiLatticeBlocks: BlockSpec[] = [
-        // 正面玄関 格子戸・障子戸（2枚引き違い）
-        { pos: [-0.42, 1.3, 1.34], size: [0.82, 1.48, 0.08], shade: 0.99, uvSeed: 1060 },
-        { pos: [0.42, 1.3, 1.3], size: [0.82, 1.48, 0.08], shade: 0.97, uvSeed: 1061 },
-        // 正面左右の格子の出窓・明かり障子
-        { pos: [-1.58, 1.66, 1.37], size: [0.88, 0.64, 0.08], shade: 1.0, uvSeed: 1062 },
-        { pos: [1.58, 1.66, 1.37], size: [0.88, 0.64, 0.08], shade: 1.0, uvSeed: 1063 },
-        // 左右側面 障子窓
-        { pos: [-2.26, 1.66, -0.15], size: [0.08, 0.64, 1.28], shade: 0.98, uvSeed: 1064 },
-        { pos: [2.26, 1.66, -0.15], size: [0.08, 0.64, 1.28], shade: 0.98, uvSeed: 1065 },
-      ];
-
-      const timberFrameBlocks: BlockSpec[] = [
-        // 隅柱・中柱
-        { pos: [-2.28, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1070 },
-        { pos: [2.28, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1071 },
-        { pos: [-2.28, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1072 },
-        { pos: [2.28, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1073 },
-        { pos: [-0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1074 },
-        { pos: [0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1075 },
-        // 玄関庇の独立柱・方立
-        { pos: [-0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1076 },
-        { pos: [0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1077 },
-        // 縁側小柱
-        { pos: [-2.42, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1078 },
-        { pos: [2.42, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1079 },
-        // 桁・長押・鴨居（水平材）
-        { pos: [0, 1.28, 1.36], size: [4.74, 0.1, 0.34], shade: 0.98, uvSeed: 1080 },
-        { pos: [0, 2.38, 1.36], size: [4.84, 0.14, 0.34], shade: 0.98, uvSeed: 1081 },
-        { pos: [0, 2.38, -1.66], size: [4.84, 0.14, 0.34], shade: 0.96, uvSeed: 1082 },
-        { pos: [-2.28, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1083 },
-        { pos: [2.28, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1084 },
-        { pos: [-2.28, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1085 },
-        { pos: [2.28, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1086 },
-        // 玄関鴨居・冠木・垂木桁
-        { pos: [0, 2.04, 1.66], size: [1.96, 0.12, 0.72], shade: 1.0, uvSeed: 1087 },
-        // 格子窓枠（上下横桟）
-        { pos: [-1.58, 1.98, 1.4], size: [0.96, 0.06, 0.12], shade: 0.95, uvSeed: 1088 },
-        { pos: [-1.58, 1.34, 1.4], size: [0.96, 0.06, 0.12], shade: 0.95, uvSeed: 1089 },
-        { pos: [1.58, 1.98, 1.4], size: [0.96, 0.06, 0.12], shade: 0.95, uvSeed: 1090 },
-        { pos: [1.58, 1.34, 1.4], size: [0.96, 0.06, 0.12], shade: 0.95, uvSeed: 1091 },
-        // 垂木（正面・背面軒裏）
-        ...[-2.4, -1.6, -0.8, 0, 0.8, 1.6, 2.4].map((x, idx) => ({
-          pos: [x, 2.34, 1.66] as [number, number, number],
-          size: [0.09, 0.08, 0.72] as [number, number, number],
-          rot: [0.46, 0, 0] as [number, number, number],
-          shade: 0.92,
-          uvSeed: 1092 + idx,
-        })),
-        ...[-2.4, -1.6, -0.8, 0, 0.8, 1.6, 2.4].map((x, idx) => ({
-          pos: [x, 2.34, -1.96] as [number, number, number],
-          size: [0.09, 0.08, 0.72] as [number, number, number],
-          rot: [-0.46, 0, 0] as [number, number, number],
-          shade: 0.9,
-          uvSeed: 1100 + idx,
-        })),
-      ];
-
-      // 大屋根（切妻本瓦葺）＋玄関庇屋根（差掛け）
-      const roofPrisms: MiterPrismSpec[] = [
-        // 大屋根 正面側 (+Z斜め降り)
-        {
-          profile: [
-            [3.26, -0.15],
-            [2.24, 1.88],
-            [2.38, 1.94],
-            [3.42, -0.15],
-          ],
-          xLeft: () => -2.84,
-          xRight: () => 2.84,
-          shade: 1.0,
-        },
-        // 大屋根 背面側 (-Z斜め降り)
-        {
-          profile: [
-            [3.42, -0.15],
-            [2.38, -2.24],
-            [2.24, -2.18],
-            [3.26, -0.15],
-          ],
-          xLeft: () => -2.84,
-          xRight: () => 2.84,
-          shade: 0.95,
-        },
-        // 玄関向拝（切妻庇）
-        {
-          profile: [
-            [2.42, 1.34],
-            [1.98, 2.26],
-            [2.1, 2.32],
-            [2.54, 1.34],
-          ],
-          xLeft: () => -1.16,
-          xRight: () => 1.16,
-          shade: 1.03,
-        },
-      ];
-
-      const roofBlocks: BlockSpec[] = [
-        // 大棟の熨斗瓦・冠瓦
-        { pos: [0, 3.48, -0.15], size: [5.76, 0.16, 0.28], shade: 0.94, uvSeed: 1110 },
-        { pos: [0, 3.59, -0.15], size: [5.84, 0.12, 0.18], shade: 1.05, uvSeed: 1111 },
-        // 大棟左右の鬼瓦
-        { pos: [-2.88, 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1112 },
-        { pos: [2.88, 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1113 },
-        // 妻側の破風・降棟瓦（左右）
-        { pos: [-2.8, 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1114 },
-        { pos: [2.8, 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1115 },
-        { pos: [-2.8, 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1116 },
-        { pos: [2.8, 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1117 },
-        // 玄関庇の冠瓦・左右降棟
-        { pos: [0, 2.55, 1.38], size: [2.36, 0.1, 0.18], shade: 1.04, uvSeed: 1118 },
-        { pos: [-1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1119 },
-        { pos: [1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1120 },
-      ];
-
-      return {
-        stoneBase: buildMergedBlocks(stoneBaseBlocks, 0.95),
-        woodDeck: buildMergedBlocks(woodDeckBlocks, 1.05),
-        namakoBase: buildMergedBlocks(namakoBaseBlocks, 0.92),
-        shikkuiWall: buildMergedBlocks(shikkuiWallBlocks, 0.85),
-        shojiLattice: buildMergedBlocks(shojiLatticeBlocks, 1.1),
-        timberFrame: buildMergedBlocks(timberFrameBlocks, 1.0),
-        kawaraRoof: buildMixedPart(roofPrisms, roofBlocks, 0.95),
-      };
-    })(),
+    bukeYashiki: getBukeYashikiGeometries(5.6),
 
     samuraiHat: (() => {
       // === 18. 菅笠を被った武士 (約1.74m・+Z向き) ===
@@ -2352,6 +2424,170 @@ export function getGardenGeometries(): GardenGeometries {
         bambooBlind: buildMergedBlocks(bambooBlindBlocks, 1.4),
         crimsonTrim: buildMergedBlocks(crimsonTrimBlocks, 1.35),
         goldTrim: buildMergedBlocks(goldTrimBlocks, 1.5),
+      };
+    })(),
+
+    hinomiYagura: (() => {
+      // === 25. 火の見櫓 (約6.46m高・幅1.84m基壇・見張り台4.66m・半鐘・本瓦屋根) ===
+      const stoneBaseBlocks: BlockSpec[] = [
+        // 切石基壇＋四隅礎石
+        { pos: [0, 0.16, 0], size: [1.84, 0.32, 1.84], shade: 0.94, uvSeed: 1901 },
+        { pos: [-0.7, 0.37, 0.7], size: [0.32, 0.14, 0.32], shade: 1.0, uvSeed: 1902 },
+        { pos: [0.7, 0.37, 0.7], size: [0.32, 0.14, 0.32], shade: 1.0, uvSeed: 1903 },
+        { pos: [-0.7, 0.37, -0.7], size: [0.32, 0.14, 0.32], shade: 0.98, uvSeed: 1904 },
+        { pos: [0.7, 0.37, -0.7], size: [0.32, 0.14, 0.32], shade: 0.98, uvSeed: 1905 },
+      ];
+
+      const timberFrameBlocks: BlockSpec[] = [
+        // 四隅の傾き主柱（親柱）
+        { pos: [-0.59, 3.06, 0.59], size: [0.14, 5.36, 0.14], rot: [-0.033, 0, -0.033], shade: 0.96, uvSeed: 1910 },
+        { pos: [0.59, 3.06, 0.59], size: [0.14, 5.36, 0.14], rot: [-0.033, 0, 0.033], shade: 0.96, uvSeed: 1911 },
+        { pos: [-0.59, 3.06, -0.59], size: [0.14, 5.36, 0.14], rot: [0.033, 0, -0.033], shade: 0.94, uvSeed: 1912 },
+        { pos: [0.59, 3.06, -0.59], size: [0.14, 5.36, 0.14], rot: [0.033, 0, 0.033], shade: 0.94, uvSeed: 1913 },
+        // 各段の水平貫（1.45m, 2.55m, 3.65m）
+        { pos: [0, 1.45, 0.64], size: [1.34, 0.09, 0.09], shade: 0.98, uvSeed: 1914 },
+        { pos: [0, 1.45, -0.64], size: [1.34, 0.09, 0.09], shade: 0.98, uvSeed: 1915 },
+        { pos: [-0.64, 1.45, 0], size: [0.09, 0.09, 1.34], shade: 0.96, uvSeed: 1916 },
+        { pos: [0.64, 1.45, 0], size: [0.09, 0.09, 1.34], shade: 0.96, uvSeed: 1917 },
+        { pos: [0, 2.55, 0.6], size: [1.26, 0.09, 0.09], shade: 0.98, uvSeed: 1918 },
+        { pos: [0, 2.55, -0.6], size: [1.26, 0.09, 0.09], shade: 0.98, uvSeed: 1919 },
+        { pos: [-0.6, 2.55, 0], size: [0.09, 0.09, 1.26], shade: 0.96, uvSeed: 1920 },
+        { pos: [0.6, 2.55, 0], size: [0.09, 0.09, 1.26], shade: 0.96, uvSeed: 1921 },
+        { pos: [0, 3.65, 0.56], size: [1.18, 0.09, 0.09], shade: 0.98, uvSeed: 1922 },
+        { pos: [0, 3.65, -0.56], size: [1.18, 0.09, 0.09], shade: 0.98, uvSeed: 1923 },
+        { pos: [-0.56, 3.65, 0], size: [0.09, 0.09, 1.18], shade: 0.96, uvSeed: 1924 },
+        { pos: [0.56, 3.65, 0], size: [0.09, 0.09, 1.18], shade: 0.96, uvSeed: 1925 },
+        // 筋交い（背面・左右面）
+        ...[
+          { y: 0.92, z: 0.65, w: 1.48 },
+          { y: 2.0, z: 0.62, w: 1.4 },
+          { y: 3.1, z: 0.58, w: 1.32 },
+        ].flatMap((t, idx) => [
+          { pos: [0, t.y, -t.z] as [number, number, number], size: [t.w, 0.06, 0.06] as [number, number, number], rot: [0, 0, 0.68] as [number, number, number], shade: 0.93, uvSeed: 1930 + idx * 6 },
+          { pos: [0, t.y, -t.z] as [number, number, number], size: [t.w, 0.06, 0.06] as [number, number, number], rot: [0, 0, -0.68] as [number, number, number], shade: 0.93, uvSeed: 1931 + idx * 6 },
+          { pos: [-t.z, t.y, 0] as [number, number, number], size: [0.06, 0.06, t.w] as [number, number, number], rot: [0.68, 0, 0] as [number, number, number], shade: 0.93, uvSeed: 1932 + idx * 6 },
+          { pos: [-t.z, t.y, 0] as [number, number, number], size: [0.06, 0.06, t.w] as [number, number, number], rot: [-0.68, 0, 0] as [number, number, number], shade: 0.93, uvSeed: 1933 + idx * 6 },
+          { pos: [t.z, t.y, 0] as [number, number, number], size: [0.06, 0.06, t.w] as [number, number, number], rot: [0.68, 0, 0] as [number, number, number], shade: 0.93, uvSeed: 1934 + idx * 6 },
+          { pos: [t.z, t.y, 0] as [number, number, number], size: [0.06, 0.06, t.w] as [number, number, number], rot: [-0.68, 0, 0] as [number, number, number], shade: 0.93, uvSeed: 1935 + idx * 6 },
+        ]),
+        // 見張り台床桁・軒桁・半鐘吊り梁
+        { pos: [0, 4.55, 0.54], size: [1.48, 0.12, 0.12], shade: 1.0, uvSeed: 1950 },
+        { pos: [0, 4.55, -0.54], size: [1.48, 0.12, 0.12], shade: 1.0, uvSeed: 1951 },
+        { pos: [-0.54, 4.55, 0], size: [0.12, 0.12, 1.48], shade: 1.0, uvSeed: 1952 },
+        { pos: [0.54, 4.55, 0], size: [0.12, 0.12, 1.48], shade: 1.0, uvSeed: 1953 },
+        { pos: [0, 5.72, 0.5], size: [1.18, 0.12, 0.12], shade: 1.0, uvSeed: 1954 },
+        { pos: [0, 5.72, -0.5], size: [1.18, 0.12, 0.12], shade: 1.0, uvSeed: 1955 },
+        { pos: [-0.5, 5.72, 0], size: [0.12, 0.12, 1.18], shade: 1.0, uvSeed: 1956 },
+        { pos: [0.5, 5.72, 0], size: [0.12, 0.12, 1.18], shade: 1.0, uvSeed: 1957 },
+        { pos: [0, 5.68, 0], size: [1.06, 0.12, 0.12], shade: 1.0, uvSeed: 1958 },
+        // 見張り台の手摺（高欄・正面梯子口のみ開放）
+        { pos: [-0.68, 4.92, 0.68], size: [0.09, 0.56, 0.09], shade: 1.0, uvSeed: 1960 },
+        { pos: [0.68, 4.92, 0.68], size: [0.09, 0.56, 0.09], shade: 1.0, uvSeed: 1961 },
+        { pos: [-0.68, 4.92, -0.68], size: [0.09, 0.56, 0.09], shade: 1.0, uvSeed: 1962 },
+        { pos: [0.68, 4.92, -0.68], size: [0.09, 0.56, 0.09], shade: 1.0, uvSeed: 1963 },
+        { pos: [-0.28, 4.92, 0.68], size: [0.07, 0.54, 0.07], shade: 0.98, uvSeed: 1964 },
+        { pos: [0.28, 4.92, 0.68], size: [0.07, 0.54, 0.07], shade: 0.98, uvSeed: 1965 },
+        // 手摺横木（上・中）
+        { pos: [0, 5.16, -0.68], size: [1.44, 0.07, 0.07], shade: 1.02, uvSeed: 1966 },
+        { pos: [0, 4.9, -0.68], size: [1.4, 0.05, 0.05], shade: 0.98, uvSeed: 1967 },
+        { pos: [-0.68, 5.16, 0], size: [0.07, 0.07, 1.44], shade: 1.02, uvSeed: 1968 },
+        { pos: [-0.68, 4.9, 0], size: [0.05, 0.05, 1.4], shade: 0.98, uvSeed: 1969 },
+        { pos: [0.68, 5.16, 0], size: [0.07, 0.07, 1.44], shade: 1.02, uvSeed: 1970 },
+        { pos: [0.68, 4.9, 0], size: [0.05, 0.05, 1.4], shade: 0.98, uvSeed: 1971 },
+        { pos: [-0.48, 5.16, 0.68], size: [0.48, 0.07, 0.07], shade: 1.02, uvSeed: 1972 },
+        { pos: [0.48, 5.16, 0.68], size: [0.48, 0.07, 0.07], shade: 1.02, uvSeed: 1973 },
+      ];
+
+      const plankDeckBlocks: BlockSpec[] = [
+        // 見張り台床板（上面 y=4.66m）
+        { pos: [0, 4.62, 0], size: [1.48, 0.08, 1.48], shade: 1.0, uvSeed: 1980 },
+        // 正面登り梯子（支柱＋踏桟15段）
+        { pos: [-0.2, 2.48, 0.71], size: [0.06, 4.44, 0.07], rot: [-0.032, 0, 0], shade: 0.96, uvSeed: 1981 },
+        { pos: [0.2, 2.48, 0.71], size: [0.06, 4.44, 0.07], rot: [-0.032, 0, 0], shade: 0.96, uvSeed: 1982 },
+        ...Array.from({ length: 15 }, (_, idx) => {
+          const y = 0.52 + idx * 0.28;
+          const z = 0.78 - (idx / 14) * 0.14;
+          return {
+            pos: [0, y, z] as [number, number, number],
+            size: [0.42, 0.045, 0.055] as [number, number, number],
+            shade: 1.02,
+            uvSeed: 1985 + idx,
+          };
+        }),
+      ];
+
+      const kawaraRoofBlocks: BlockSpec[] = [
+        // 宝形造り本瓦葺屋根（4段）
+        { pos: [0, 5.82, 0], size: [1.76, 0.12, 1.76], shade: 0.96, uvSeed: 2010 },
+        { pos: [0, 5.95, 0], size: [1.36, 0.14, 1.36], shade: 1.0, uvSeed: 2011 },
+        { pos: [0, 6.08, 0], size: [0.92, 0.14, 0.92], shade: 1.04, uvSeed: 2012 },
+        { pos: [0, 6.2, 0], size: [0.48, 0.12, 0.48], shade: 1.06, uvSeed: 2013 },
+      ];
+
+      const bellBrassBlocks: BlockSpec[] = [
+        // 半鐘（吊り金具＋鐘胴＋縁＋撞木）＆屋根上宝珠
+        { pos: [0, 5.56, 0], size: [0.05, 0.22, 0.05], shade: 1.0, uvSeed: 2020 },
+        { pos: [0, 5.38, 0], size: [0.24, 0.22, 0.24], shade: 1.04, uvSeed: 2021 },
+        { pos: [0, 5.25, 0], size: [0.3, 0.1, 0.3], shade: 1.08, uvSeed: 2022 },
+        { pos: [0.22, 5.34, 0], size: [0.06, 0.06, 0.28], shade: 1.02, uvSeed: 2023 },
+        { pos: [0, 6.32, 0], size: [0.16, 0.16, 0.16], shade: 1.06, uvSeed: 2024 },
+        { pos: [0, 6.42, 0], size: [0.08, 0.1, 0.08], shade: 1.08, uvSeed: 2025 },
+      ];
+
+      const lanternGlowBlocks: BlockSpec[] = [
+        // 見張り台の吊り提灯
+        { pos: [0.56, 5.34, 0.56], size: [0.16, 0.22, 0.16], shade: 1.0, uvSeed: 2030 },
+      ];
+
+      return {
+        stoneBase: buildMergedBlocks(stoneBaseBlocks, 1.0),
+        timberFrame: buildMergedBlocks(timberFrameBlocks, 1.0),
+        plankDeck: buildMergedBlocks(plankDeckBlocks, 1.15),
+        kawaraRoof: buildMergedBlocks(kawaraRoofBlocks, 1.05),
+        bellBrass: buildMergedBlocks(bellBrassBlocks, 1.5),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
+      };
+    })(),
+
+    hashigo: (() => {
+      // === 26. 梯子 (木竹製立て掛け梯子・約2.67m高 × 幅0.56m) ===
+      const tilt = 0.24;
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+
+      const railsBlocks: BlockSpec[] = [
+        // 左右の側木（立て掛け傾斜）
+        { pos: [-0.24, 1.34, 0], size: [0.07, 2.74, 0.09], rot: [-tilt, 0, 0], shade: 0.98, uvSeed: 2050 },
+        { pos: [0.24, 1.34, 0], size: [0.07, 2.74, 0.09], rot: [-tilt, 0, 0], shade: 0.98, uvSeed: 2051 },
+      ];
+
+      const rungsBlocks: BlockSpec[] = [];
+      const bindingsBlocks: BlockSpec[] = [
+        // 下端の接地当て木
+        { pos: [-0.24, 0.03, 1.34 * sinT], size: [0.09, 0.06, 0.12], shade: 0.95, uvSeed: 2060 },
+        { pos: [0.24, 0.03, 1.34 * sinT], size: [0.09, 0.06, 0.12], shade: 0.95, uvSeed: 2061 },
+      ];
+
+      for (let i = 0; i < 9; i++) {
+        const t = -1.08 + i * 0.27;
+        const y = 1.34 + t * cosT;
+        const z = -t * sinT;
+        rungsBlocks.push({
+          pos: [0, y, z],
+          size: [0.54, 0.055, 0.055],
+          shade: 1.01,
+          uvSeed: 2070 + i,
+        });
+        bindingsBlocks.push(
+          { pos: [-0.24, y, z], size: [0.09, 0.08, 0.11], shade: 0.96, uvSeed: 2090 + i * 2 },
+          { pos: [0.24, y, z], size: [0.09, 0.08, 0.11], shade: 0.96, uvSeed: 2091 + i * 2 }
+        );
+      }
+
+      return {
+        rails: buildMergedBlocks(railsBlocks, 1.25),
+        rungs: buildMergedBlocks(rungsBlocks, 1.3),
+        bindings: buildMergedBlocks(bindingsBlocks, 1.5),
       };
     })(),
   };

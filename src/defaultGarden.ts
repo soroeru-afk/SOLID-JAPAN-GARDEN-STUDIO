@@ -1,7 +1,7 @@
 // 既定の日本庭園デフォルトデータ
 export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
   "version": 2,
-  "exportedAt": "2026-12-12T15:01:02.592Z",
+  "exportedAt": "2026-12-17T13:36:20.007Z",
   "objects": [
     {
       "id": "d0ejp6y",
@@ -711,9 +711,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "zs6zn13",
       "type": "bambooGrove",
       "position": [
-        -6.5,
+        -15.5,
         0,
-        17
+        3.5
       ],
       "rotation": [
         0,
@@ -759,9 +759,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "aegzm4z",
       "type": "bambooGrove",
       "position": [
-        13,
+        16,
         0,
-        9
+        8.5
       ],
       "rotation": [
         0,
@@ -1031,9 +1031,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "8o38icg",
       "type": "bambooGrove",
       "position": [
-        11.5,
+        12.5,
         0,
-        5.5
+        4
       ],
       "rotation": [
         0,
@@ -1513,7 +1513,7 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "position": [
         -10,
         0,
-        17
+        4.5
       ],
       "rotation": [
         0,
@@ -1527,9 +1527,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "w72hyz3",
       "type": "coneTree",
       "position": [
-        -9,
+        -9.5,
         0,
-        16.5
+        5.5
       ],
       "rotation": [
         0,
@@ -1543,9 +1543,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "zjqlyzq",
       "type": "coneTree",
       "position": [
-        -11,
+        -12.5,
         0,
-        17.5
+        12
       ],
       "rotation": [
         0,
@@ -1559,9 +1559,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "kz3iujv",
       "type": "coneTree",
       "position": [
-        11.5,
+        23.5,
         0,
-        4.5
+        17
       ],
       "rotation": [
         0,
@@ -1607,9 +1607,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "kxtn8v3",
       "type": "coneTree",
       "position": [
-        -15.5,
+        -14.5,
         0,
-        15.5
+        7.5
       ],
       "rotation": [
         0,
@@ -1623,9 +1623,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "qjzduh6",
       "type": "coneTree",
       "position": [
-        -16.5,
+        -13,
         0,
-        14
+        2.5
       ],
       "rotation": [
         0,
@@ -1991,9 +1991,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "7fumvs3",
       "type": "coneTree",
       "position": [
-        -8.5,
+        -11.5,
         0,
-        15.5
+        10.5
       ],
       "rotation": [
         0,
@@ -2007,9 +2007,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "f2wpec1",
       "type": "coneTree",
       "position": [
-        -12,
+        -11.5,
         0,
-        14.5
+        0.5
       ],
       "rotation": [
         0,
@@ -2023,9 +2023,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "9ref94d",
       "type": "coneTree",
       "position": [
-        -13.5,
+        -12,
         0,
-        14.5
+        8
       ],
       "rotation": [
         0,
@@ -2039,9 +2039,9 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "cpito7q",
       "type": "coneTree",
       "position": [
-        -14,
+        -15.5,
         0,
-        15
+        7.5
       ],
       "rotation": [
         0,
@@ -2215,7 +2215,8 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
         0
       ],
       "scale": 1,
-      "heightScale": 1
+      "heightScale": 1,
+      "length": 5.6
     },
     {
       "id": "697yxlk",
@@ -2253,13 +2254,13 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       "id": "5j5rbe4",
       "type": "samuraiHat",
       "position": [
-        -0.5,
+        0.5,
         0,
-        12.5
+        13.5
       ],
       "rotation": [
         0,
-        0,
+        1.5533430342749535,
         0
       ],
       "scale": 1,
@@ -2296,6 +2297,129 @@ export const BUILTIN_DEFAULT_GARDEN_DATA: unknown = {
       ],
       "scale": 1,
       "heightScale": 1
+    },
+    {
+      "id": "y35o4bg",
+      "type": "kago",
+      "position": [
+        13.5,
+        0,
+        10.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1,
+      "heightScale": 1
+    },
+    {
+      "id": "7yuxb68",
+      "type": "ninja",
+      "position": [
+        -1.5,
+        3.3,
+        5.5
+      ],
+      "rotation": [
+        0,
+        1.2915436464758039,
+        0
+      ],
+      "scale": 0.9,
+      "heightScale": 1,
+      "motion": {
+        "kind": "none",
+        "speed": 1.15,
+        "zoneHalfW": 3.5,
+        "zoneHalfD": 3.5,
+        "waypoints": [
+          [
+            -1.5,
+            5.5
+          ]
+        ],
+        "routeMode": "pingpong"
+      }
+    },
+    {
+      "id": "b04atmg",
+      "type": "ninja",
+      "position": [
+        14,
+        2.93,
+        15.5
+      ],
+      "rotation": [
+        0,
+        4.066617157146788,
+        0
+      ],
+      "scale": 0.9,
+      "heightScale": 1,
+      "motion": {
+        "kind": "none",
+        "speed": 1.15,
+        "zoneHalfW": 3.5,
+        "zoneHalfD": 3.5,
+        "waypoints": [
+          [
+            14,
+            15.5
+          ]
+        ],
+        "routeMode": "pingpong"
+      }
+    },
+    {
+      "id": "gv0uptr",
+      "type": "hashigo",
+      "position": [
+        -1.5,
+        0,
+        19
+      ],
+      "rotation": [
+        0,
+        3.0892327760299634,
+        0
+      ],
+      "scale": 1,
+      "heightScale": 1
+    },
+    {
+      "id": "u938ujb",
+      "type": "hinomiYagura",
+      "position": [
+        -4,
+        0,
+        14
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1,
+      "heightScale": 1
+    },
+    {
+      "id": "ozwrxyw",
+      "type": "bukeYashiki",
+      "position": [
+        -12,
+        0,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1,
+      "heightScale": 1,
+      "length": 11.8
     }
   ],
   "groundConfig": {

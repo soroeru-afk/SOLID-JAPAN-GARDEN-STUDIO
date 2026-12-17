@@ -13,7 +13,7 @@ import {
   AppWindow, X, Minus, Plus, GripHorizontal, Shield,
   Lock, Unlock, Scan, ArrowUpDown,
   Play, Pause, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
-  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive
+  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify
 } from 'lucide-react';
 import {
   getGardenMaterials,
@@ -21,7 +21,12 @@ import {
   GROUND_TEXTURE_LABELS,
   GroundTextureKind,
 } from './gardenTextures';
-import { getGardenGeometries, getNamakoWallGeometries, WallEndStyle } from './gardenModels';
+import {
+  getGardenGeometries,
+  getNamakoWallGeometries,
+  getBukeYashikiGeometries,
+  WallEndStyle,
+} from './gardenModels';
 import { JapaneseGardenBgmEngine } from './japaneseBgm';
 import { BUILTIN_DEFAULT_GARDEN_DATA } from './defaultGarden';
 import {
@@ -30,6 +35,19 @@ import {
   PwaOfflineBadge,
   PwaIosInstallModal,
 } from './pwaSupport';
+import {
+  AppLang,
+  loadInitialLang,
+  LANG_STORAGE_KEY,
+  UI_TEXT,
+  ITEM_NAMES_I18N,
+  VIEW_LABELS_I18N,
+  SHOWCASE_CAMERA_LABELS_I18N,
+  FOLLOW_ANGLE_LABELS_I18N,
+  GROUND_TEXTURE_LABELS_I18N,
+  GROUND_COLOR_SWATCHES_I18N,
+  BACKDROP_PRESETS_I18N,
+} from './i18n';
 
 // === 型定義 ===
 type ObjType =
@@ -50,13 +68,15 @@ type ObjType =
   | 'ishidatami'
   | 'namakoWall'
   | 'bukeYashiki'
+  | 'hinomiYagura'
   | 'samuraiHat'
   | 'samuraiChonmage'
   | 'daimyo'
   | 'princess'
   | 'ninja'
   | 'horse'
-  | 'kago';
+  | 'kago'
+  | 'hashigo';
 
 type ViewMode = 'top' | '3d' | 'street';
 type StudioMode = 'edit' | 'showcase';
@@ -131,6 +151,7 @@ const ITEM_NAMES: Record<ObjType, string> = {
   ishidatami: '石畳',
   namakoWall: '海鼠壁',
   bukeYashiki: '武家屋敷',
+  hinomiYagura: '火の見櫓',
   samuraiHat: '菅笠武士',
   samuraiChonmage: '丁髷武士',
   daimyo: '大名',
@@ -138,6 +159,7 @@ const ITEM_NAMES: Record<ObjType, string> = {
   ninja: '忍者',
   horse: '馬',
   kago: '駕籠',
+  hashigo: '梯子',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -179,6 +201,7 @@ const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
   'ishidatami',
   'namakoWall',
   'bukeYashiki',
+  'hinomiYagura',
 ]);
 
 const AUTO_CLIMB_TYPES = new Set<ObjType>([
@@ -189,6 +212,7 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'ninja',
   'horse',
   'kago',
+  'hashigo',
   'lantern',
   'stone',
   'faceStone',
@@ -262,6 +286,8 @@ function getObstacleRadius(type: ObjType, scale: number): number {
   switch (type) {
     case 'bukeYashiki':
       return 3.1 * scale;
+    case 'hinomiYagura':
+      return 1.15 * scale;
     case 'azumaya':
       return 2.0 * scale;
     case 'karesansui':
@@ -282,6 +308,8 @@ function getObstacleRadius(type: ObjType, scale: number): number {
       return 1.3 * scale;
     case 'kago':
       return 0.95 * scale;
+    case 'hashigo':
+      return 0.45 * scale;
     default:
       return 0;
   }
@@ -304,6 +332,22 @@ function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], 
       const along = Math.abs(dx * ux + dz * uz);
       const perp = Math.abs(dx * vx + dz * vz);
       if (along < len * 0.5 + 0.55 && perp < 0.85 * s + 0.5) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'bukeYashiki') {
+      const len = Math.max(5.6, Math.min(24.0, o.length ?? 5.6)) * s;
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < len * 0.5 + 0.55 && perp < 2.35 * s + 0.5) {
         return false;
       }
       continue;
@@ -720,6 +764,14 @@ function SceneBridge({
         }
       }
 
+      // 火の見櫓は通常キャラは見張り台床面(4.2〜5.2m)に乗り、忍者(preferRoof=true)は屋根上へ登る
+      if (!preferRoof && topHit.type === 'hinomiYagura' && topHit.y > 5.3) {
+        const deckHit = validHits.find((h) => h.type === 'hinomiYagura' && h.y >= 4.2 && h.y <= 5.2);
+        if (deckHit) {
+          return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
+        }
+      }
+
       // 太鼓橋の高欄(手すり)の上より木製踏板(0.15〜0.78m)を優先して乗せる
       if (topHit.type === 'bridge' && topHit.y > 0.78) {
         const plankHit = validHits.find((h) => h.type === 'bridge' && h.y >= 0.15 && h.y <= 0.78);
@@ -1125,6 +1177,21 @@ function PlacementGhost({
             <mesh geometry={geos.kago.lacquerBody} material={ghostMat} />
             <mesh geometry={geos.kago.bambooBlind} material={wireMat} />
             <mesh geometry={geos.kago.goldTrim} material={wireMat} />
+          </>
+        );
+      case 'hinomiYagura':
+        return (
+          <>
+            <mesh geometry={geos.hinomiYagura.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.hinomiYagura.timberFrame} material={ghostMat} />
+            <mesh geometry={geos.hinomiYagura.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'hashigo':
+        return (
+          <>
+            <mesh geometry={geos.hashigo.rails} material={ghostMat} />
+            <mesh geometry={geos.hashigo.rungs} material={wireMat} />
           </>
         );
     }
@@ -1666,11 +1733,21 @@ function NamakoWall({
   );
 }
 
-// 17. 武家屋敷（海鼠壁腰壁・式台玄関・切妻本瓦葺・夜間障子点灯）
-function BukeYashiki({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+// 17. 武家屋敷（海鼠壁腰壁・式台玄関・切妻本瓦葺・夜間障子点灯・横幅延長対応）
+function BukeYashiki({
+  position,
+  rotation,
+  scale,
+  yashikiLength = 5.6,
+  isDragging,
+  isSelected,
+  onPointerDown,
+  timeOfDay,
+  interactive,
+}: any) {
   const [hovered, setHovered] = useState(false);
   const mats = useMemo(() => getGardenMaterials(), []);
-  const geos = useMemo(() => getGardenGeometries().bukeYashiki, []);
+  const geos = useMemo(() => getBukeYashikiGeometries(yashikiLength), [yashikiLength]);
   const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
 
   return (
@@ -1700,7 +1777,7 @@ function BukeYashiki({ position, rotation, scale, isDragging, isSelected, onPoin
       )}
       {(isDragging || (interactive && hovered) || isSelected) && (
         <mesh position={[0, 1.85, 0.08]}>
-          <boxGeometry args={[5.9, 3.74, 4.78]} />
+          <boxGeometry args={[yashikiLength + 0.3, 3.74, 4.78]} />
           <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
         </mesh>
       )}
@@ -1928,6 +2005,75 @@ function Kago({ position, rotation, scale, isDragging, isSelected, onPointerDown
   );
 }
 
+// 25. 火の見櫓（江戸火消し見張り櫓・半鐘・提灯点灯）
+function HinomiYagura({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hinomiYagura, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.timberFrame} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.plankDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.bellBrass} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0.56, 5.25, 0.56]}
+          color="#ffb84d"
+          intensity={timeOfDay === 'night' ? 3.0 : 1.3}
+          distance={7}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 3.24, 0]}>
+          <boxGeometry args={[1.96, 6.52, 1.96]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 26. 梯子（木竹製立て掛け梯子）
+function Hashigo({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hashigo, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.rails} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.rungs} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.bindings} material={mats.ropeBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.35, 0]}>
+          <boxGeometry args={[0.68, 2.74, 0.86]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   samuraiHat: 1.93,
   samuraiChonmage: 1.85,
@@ -1988,6 +2134,10 @@ function getNamakoAxes(rotY: number) {
 
 function getNamakoLength(obj: GardenObject, legacyDefault = 2.4): number {
   return clampNum(obj.length, 2.0, 24.0, legacyDefault);
+}
+
+function getBukeYashikiLength(obj: GardenObject, defaultWidth = 5.6): number {
+  return clampNum(obj.length, 5.6, 24.0, defaultWidth);
 }
 
 function computeNamakoCornerMap(objects: GardenObject[]): Record<string, NamakoCornerInfo> {
@@ -2661,7 +2811,11 @@ function sanitizeGardenObjectArray(rawObjects: unknown[]): GardenObject[] {
           ? typeof item.length === 'number' && Number.isFinite(item.length)
             ? Math.max(2.0, Math.min(24.0, item.length))
             : 2.4
-          : undefined;
+          : item.type === 'bukeYashiki'
+            ? typeof item.length === 'number' && Number.isFinite(item.length)
+              ? Math.max(5.6, Math.min(24.0, item.length))
+              : 5.6
+            : undefined;
       const rawPos = isNumTuple3(item.position) ? item.position : [0, 0, 0];
       const cleanMotion = sanitizeObjectMotion(item.motion, item.type as ObjType);
       return {
@@ -2946,6 +3100,11 @@ export default function App() {
   const [bgmVolume, setBgmVolume] = useState<number>(0.55);
   const [customBgm, setCustomBgm] = useState<{ name: string; url: string } | null>(null);
 
+  const [lang, setLang] = useState<AppLang>(() => loadInitialLang());
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+
   const {
     isOnline,
     isStandalone,
@@ -2958,9 +3117,22 @@ export default function App() {
   const handlePwaInstallClick = useCallback(async () => {
     const result = await triggerInstall();
     if (result === 'accepted') {
-      setDataMessage({ type: 'success', text: 'アプリをインストールしました' });
+      setDataMessage({
+        type: 'success',
+        text: lang === 'en' ? 'App installed' : 'アプリをインストールしました',
+      });
     }
-  }, [triggerInstall]);
+  }, [triggerInstall, lang]);
+
+  const t = UI_TEXT[lang];
+  const itemNames = ITEM_NAMES_I18N[lang];
+  const viewLabels = VIEW_LABELS_I18N[lang];
+  const showcaseCameraLabels = SHOWCASE_CAMERA_LABELS_I18N[lang];
+  const followAngleLabels = FOLLOW_ANGLE_LABELS_I18N[lang];
+  const groundTextureLabels = GROUND_TEXTURE_LABELS_I18N[lang];
+
+  const langRef = useRef<AppLang>(lang);
+  langRef.current = lang;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bgmFileInputRef = useRef<HTMLInputElement>(null);
@@ -3094,6 +3266,34 @@ export default function App() {
     return () => cancelAnimationFrame(raf);
   }, [showcaseHideHud, studioMode]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // ignore storage access issues
+    }
+  }, [lang]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      setDataMessage({ type: 'error', text: UI_TEXT[lang].msg.fullscreenFailed });
+    }
+  }, [lang]);
+
   // 鑑賞モード用BGMの再生・停止・音源切替制御
   useEffect(() => {
     if (!bgmEngineRef.current) {
@@ -3118,7 +3318,7 @@ export default function App() {
         audio.loop = true;
         audio.volume = bgmVolume;
         audio.play().catch(() => {
-          setDataMessage({ type: 'error', text: 'このブラウザでは選択した音声ファイルを再生できませんでした' });
+          setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.audioPlaybackBlocked });
         });
       }
     } else {
@@ -3157,7 +3357,7 @@ export default function App() {
     if (!file) return;
 
     if (!file.type.startsWith('audio/') && !/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name)) {
-      setDataMessage({ type: 'error', text: '音声ファイル（MP3 / WAV / OGG / M4A 等）を選択してください' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.invalidAudioType });
       return;
     }
 
@@ -3173,7 +3373,7 @@ export default function App() {
     setCustomBgm({ name: file.name, url: nextUrl });
     setBgmSource('custom');
     setBgmEnabled(true);
-    setDataMessage({ type: 'success', text: `音楽データ読込: ${file.name}` });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.audioLoaded(file.name) });
   }, []);
 
   const clearCustomBgm = useCallback(() => {
@@ -3187,7 +3387,7 @@ export default function App() {
     }
     setCustomBgm(null);
     setBgmSource('builtin');
-    setDataMessage({ type: 'success', text: '読込音源を解除しました' });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.audioCleared });
   }, []);
 
   const envSettings = {
@@ -3416,7 +3616,7 @@ export default function App() {
       objects.filter((o) => selectedIdSet.has(o.id) && !o.locked).map((o) => o.id)
     );
     if (deletableSet.size === 0) {
-      setDataMessage({ type: 'error', text: '選択中のオブジェクトはロックされています' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.selectedLocked });
       return;
     }
     const nextObjects = objects.filter((o) => !deletableSet.has(o.id));
@@ -3448,7 +3648,7 @@ export default function App() {
     setPickingRouteActorId(null);
     setShowcaseActorId(null);
     setConfirmDialog(null);
-    setDataMessage({ type: 'success', text: 'すべて消去しました（Ctrl+Zで元に戻せます）' });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.allCleared });
   }, []);
 
   const executeNewProject = useCallback(() => {
@@ -3480,7 +3680,7 @@ export default function App() {
     setShowWall(true);
     setBackdropTone(DEFAULT_BACKDROP_TONE);
     setConfirmDialog(null);
-    setDataMessage({ type: 'success', text: '新規プロジェクト（何もない状態）を開始しました' });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.newProjectStarted });
   }, []);
 
   const saveCurrentAsDefault = useCallback(() => {
@@ -3500,10 +3700,10 @@ export default function App() {
       setHasSavedDefault(true);
       setDataMessage({
         type: 'success',
-        text: `現在の配置をデフォルト保存しました（${objects.length}件）`,
+        text: UI_TEXT[langRef.current].msg.defaultSaved(objects.length),
       });
     } catch {
-      setDataMessage({ type: 'error', text: 'デフォルトの保存に失敗しました' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.defaultSaveFailed });
     }
   }, [objects, groundConfig, groundTiles, backdropTone, timeOfDay, wallColor, showWall]);
 
@@ -3511,7 +3711,7 @@ export default function App() {
     const preset = getSavedDefaultPresetPayload();
     if (!preset) {
       setConfirmDialog(null);
-      setDataMessage({ type: 'error', text: '保存済みのデフォルトデータが見つかりません' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.defaultNotFound });
       return;
     }
     dispatchHistory({
@@ -3542,7 +3742,7 @@ export default function App() {
     setConfirmDialog(null);
     setDataMessage({
       type: 'success',
-      text: `デフォルト庭園を読み込みました（${preset.objects.length}件）`,
+      text: UI_TEXT[langRef.current].msg.defaultLoaded(preset.objects.length),
     });
   }, []);
 
@@ -3562,7 +3762,7 @@ export default function App() {
   const handleLoadDefaultClick = useCallback(() => {
     const preset = getSavedDefaultPresetPayload();
     if (!preset) {
-      setDataMessage({ type: 'error', text: '先に「デフォルト保存」で基準となる配置を登録してください' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.saveDefaultFirst });
       return;
     }
     if (objects.length === 0 && Object.keys(groundTiles).length === 0) {
@@ -3632,7 +3832,10 @@ export default function App() {
     dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
     setDataMessage({
       type: 'success',
-      text: newlyLocked > 0 ? `選択中以外（${newlyLocked}件）をロックしました` : '選択中以外はすでにロック済みです',
+      text:
+        newlyLocked > 0
+          ? UI_TEXT[langRef.current].msg.lockedOthers(newlyLocked)
+          : UI_TEXT[langRef.current].msg.othersAlreadyLocked,
     });
   }, [present, objects, selectedIds.length, selectedIdSet]);
 
@@ -3650,7 +3853,10 @@ export default function App() {
     pendingDragRef.current = null;
     setDataMessage({
       type: 'success',
-      text: newlyLocked > 0 ? `全オブジェクト（${newlyLocked}件）をロックしました` : 'すべてすでにロック済みです',
+      text:
+        newlyLocked > 0
+          ? UI_TEXT[langRef.current].msg.lockedAll(newlyLocked)
+          : UI_TEXT[langRef.current].msg.allAlreadyLocked,
     });
   }, [present, objects]);
 
@@ -3663,7 +3869,7 @@ export default function App() {
       return clone;
     });
     dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
-    setDataMessage({ type: 'success', text: `ロックを全解除しました（${lockedCount}件）` });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.unlockedAll(lockedCount) });
   }, [present, objects, lockedCount]);
 
   // === モーション設定・モード切替ヘルパー ===
@@ -3756,12 +3962,12 @@ export default function App() {
       return { ...o, motion: getDefaultMotionForType(o.type, 'patrol') };
     });
     if (changed === 0) {
-      setDataMessage({ type: 'success', text: 'すべての人物・馬にすでに動きが設定されています' });
+      setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.allActorsHaveMotion });
       return;
     }
     dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
     setMotionPlaying(true);
-    setDataMessage({ type: 'success', text: `${changed}体の人物・馬に自動巡回を設定しました` });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.patrolAssigned(changed) });
   }, [present, objects]);
 
   const stopAllActorsMotion = useCallback(() => {
@@ -3776,7 +3982,7 @@ export default function App() {
     }
     setPickingRouteActorId(null);
     setMotionResetTick((t) => t + 1);
-    setDataMessage({ type: 'success', text: '人物・馬の自律移動をすべて静止にしました' });
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.allActorsStopped });
   }, [present, objects]);
 
   const adjustSelectedHeight = useCallback(
@@ -3869,7 +4075,7 @@ export default function App() {
         rotation: [0, 0, 0],
         scale: baseScale,
         heightScale: 1.0,
-        ...(type === 'namakoWall' ? { length: 4.0 } : {}),
+        ...(type === 'namakoWall' ? { length: 4.0 } : type === 'bukeYashiki' ? { length: 5.6 } : {}),
       };
       dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, newObj] } });
       setSelectedIds([newObj.id]);
@@ -4077,9 +4283,9 @@ export default function App() {
       a.download = `solid-garden-${stamp}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setDataMessage({ type: 'success', text: `エクスポート完了（${objects.length}件）` });
+      setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.exportDone(objects.length) });
     } catch {
-      setDataMessage({ type: 'error', text: 'エクスポートに失敗しました' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.exportFailed });
     }
   };
 
@@ -4095,7 +4301,7 @@ export default function App() {
         const rawObjects = Array.isArray(raw) ? raw : raw?.objects;
 
         if (!Array.isArray(rawObjects)) {
-          setDataMessage({ type: 'error', text: '無効なデータ形式です（objects配列が見つかりません）' });
+          setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.importInvalidFormat });
           return;
         }
 
@@ -4120,7 +4326,11 @@ export default function App() {
                 ? typeof item.length === 'number' && Number.isFinite(item.length)
                   ? Math.max(2.0, Math.min(24.0, item.length))
                   : 2.4
-                : undefined;
+                : item.type === 'bukeYashiki'
+                  ? typeof item.length === 'number' && Number.isFinite(item.length)
+                    ? Math.max(5.6, Math.min(24.0, item.length))
+                    : 5.6
+                  : undefined;
             const rawPos = isNumTuple3(item.position) ? item.position : [0, 0, 0];
             const cleanMotion = sanitizeObjectMotion(item.motion, item.type as ObjType);
             return {
@@ -4141,7 +4351,7 @@ export default function App() {
           });
 
         if (rawObjects.length > 0 && sanitizedObjects.length === 0) {
-          setDataMessage({ type: 'error', text: '読み込めるオブジェクトが含まれていません' });
+          setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.importNoValidObjects });
           return;
         }
 
@@ -4182,13 +4392,13 @@ export default function App() {
           }
         }
 
-        setDataMessage({ type: 'success', text: `インポート完了（${sanitizedObjects.length}件）` });
+        setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.importDone(sanitizedObjects.length) });
       } catch {
-        setDataMessage({ type: 'error', text: 'JSONファイルの読み込みに失敗しました' });
+        setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.importParseFailed });
       }
     };
     reader.onerror = () => {
-      setDataMessage({ type: 'error', text: 'ファイルの読み取りに失敗しました' });
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.fileReadFailed });
     };
     reader.readAsText(file);
   };
@@ -4206,7 +4416,7 @@ export default function App() {
       {/* === インダストリアル・トップコンソール（鑑賞全画面時は非表示） === */}
       {!(studioMode === 'showcase' && showcaseHideHud) && (
       <header className="bg-[#131418] border-b border-[#282b33] shrink-0">
-        {/* 上段: ブランド / モード切替 / 視点切替 / 環境 / 記録 */}
+        {/* 上段: ブランド / モード切替 / 視点切替 / 環境 / 記録 / 言語・全画面 */}
         <div className="px-3 h-11 border-b border-[#20232a] flex items-center justify-between gap-4 overflow-x-auto no-scrollbar">
           <div className="flex items-center gap-3 shrink-0">
             <div className="w-6 h-6 bg-[#1d2026] border border-[#3a3f4a] rounded-[2px] flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
@@ -4223,16 +4433,16 @@ export default function App() {
               <button
                 onClick={() => switchStudioMode('edit')}
                 className={moduleBtn(studioMode === 'edit')}
-                title="庭園のオブジェクト配置・地形カスタマイズ"
+                title={t.header.designModeTitle}
               >
-                <MousePointer2 size={12} /> 設計・配置
+                <MousePointer2 size={12} /> {t.header.designMode}
               </button>
               <button
                 onClick={() => switchStudioMode('showcase')}
                 className={moduleBtn(studioMode === 'showcase')}
-                title="ドローンカメラ＆キャラクター自律移動の鑑賞モード"
+                title={t.header.showcaseModeTitle}
               >
-                <Video size={12} /> 鑑賞・モーション
+                <Video size={12} /> {t.header.showcaseMode}
               </button>
             </div>
 
@@ -4243,24 +4453,24 @@ export default function App() {
               <button
                 onClick={handleNewProjectClick}
                 className={moduleBtn(false)}
-                title="何もない状態から新しく庭園を作成（新規プロジェクト）"
+                title={t.header.newProjectTitle}
               >
-                <FilePlus2 size={12} /> 新規プロジェクト
+                <FilePlus2 size={12} /> {t.header.newProject}
               </button>
               <button
                 onClick={handleLoadDefaultClick}
                 disabled={!hasSavedDefault}
                 className={`${moduleBtn(false)} disabled:opacity-35 disabled:pointer-events-none`}
-                title="デフォルトとして登録された庭園を読み込む"
+                title={t.header.loadDefaultTitle}
               >
-                <RotateCcw size={12} /> デフォルト読込
+                <RotateCcw size={12} /> {t.header.loadDefault}
               </button>
               <button
                 onClick={saveCurrentAsDefault}
                 className={moduleBtn(false)}
-                title="現在配置している庭園をデフォルトとして保存"
+                title={t.header.saveDefaultTitle}
               >
-                <Save size={12} /> デフォルト保存
+                <Save size={12} /> {t.header.saveDefault}
               </button>
             </div>
           </div>
@@ -4272,23 +4482,23 @@ export default function App() {
               <button
                 onClick={() => switchViewMode('top')}
                 className={moduleBtn(viewMode === 'top')}
-                title="真上から全体を見て配置（マップ視点）"
+                title={t.header.viewTopTitle}
               >
-                <MapIcon size={12} /> 真上マップ
+                <MapIcon size={12} /> {viewLabels.top}
               </button>
               <button
                 onClick={() => switchViewMode('3d')}
                 className={moduleBtn(viewMode === '3d')}
-                title="立体俯瞰ビュー（3D視点）"
+                title={t.header.view3dTitle}
               >
-                <Box size={12} /> 3D立体
+                <Box size={12} /> {viewLabels['3d']}
               </button>
               <button
                 onClick={() => switchViewMode('street')}
                 className={moduleBtn(viewMode === 'street')}
-                title="地上からの目線ビュー（ストリート視点）"
+                title={t.header.viewStreetTitle}
               >
-                <Eye size={12} /> 地上目線
+                <Eye size={12} /> {viewLabels.street}
               </button>
             </div>
             )}
@@ -4297,14 +4507,14 @@ export default function App() {
 
             {/* 時間帯切替 */}
             <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5">
-              <button onClick={() => setTimeOfDay('day')} className={moduleBtn(timeOfDay === 'day')} title="昼">
-                <Sun size={12} /> 昼
+              <button onClick={() => setTimeOfDay('day')} className={moduleBtn(timeOfDay === 'day')} title={t.header.dayTitle}>
+                <Sun size={12} /> {t.header.day}
               </button>
-              <button onClick={() => setTimeOfDay('evening')} className={moduleBtn(timeOfDay === 'evening')} title="夕方">
-                <Sunset size={12} /> 夕
+              <button onClick={() => setTimeOfDay('evening')} className={moduleBtn(timeOfDay === 'evening')} title={t.header.eveningTitle}>
+                <Sunset size={12} /> {t.header.evening}
               </button>
-              <button onClick={() => setTimeOfDay('night')} className={moduleBtn(timeOfDay === 'night')} title="夜">
-                <Moon size={12} /> 夜
+              <button onClick={() => setTimeOfDay('night')} className={moduleBtn(timeOfDay === 'night')} title={t.header.nightTitle}>
+                <Moon size={12} /> {t.header.night}
               </button>
             </div>
 
@@ -4317,7 +4527,7 @@ export default function App() {
                   onChange={(e) => setShowWall(e.target.checked)}
                   className="accent-[#d97706] w-3.5 h-3.5 rounded-[1px] cursor-pointer"
                 />
-                <span className="text-[11px] font-medium text-[#b5bac4]">壁枠</span>
+                <span className="text-[11px] font-medium text-[#b5bac4]">{t.header.wallFrame}</span>
               </label>
               <div className="w-px h-3.5 bg-[#2c3038]" />
               <input
@@ -4333,14 +4543,14 @@ export default function App() {
 
             {/* 撮影・データ入出力 */}
             <div className="flex items-center gap-1">
-              <button onClick={takePhoto} className={moduleBtn(false)} title="写真に撮る">
-                <Camera size={12} /> 写真
+              <button onClick={takePhoto} className={moduleBtn(false)} title={t.header.photoTitle}>
+                <Camera size={12} /> {t.header.photo}
               </button>
-              <button onClick={exportData} className={moduleBtn(false)} title="現在の状態をJSONで書き出す">
-                <Download size={12} /> 書出
+              <button onClick={exportData} className={moduleBtn(false)} title={t.header.exportTitle}>
+                <Download size={12} /> {t.header.exportBtn}
               </button>
-              <button onClick={() => fileInputRef.current?.click()} className={moduleBtn(false)} title="JSONファイルから状態を復元">
-                <Upload size={12} /> 読込
+              <button onClick={() => fileInputRef.current?.click()} className={moduleBtn(false)} title={t.header.importTitle}>
+                <Upload size={12} /> {t.header.importBtn}
               </button>
               <PwaInstallButton
                 canInstall={canInstall}
@@ -4354,6 +4564,49 @@ export default function App() {
                 onChange={importData}
                 className="hidden"
               />
+            </div>
+
+            <div className="w-px h-5 bg-[#282b33]" />
+
+            {/* 言語切替 (EN / JP) & フルスクリーン */}
+            <div className="flex items-center gap-1.5">
+              <div
+                className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#282b33] gap-0.5"
+                title={t.header.langTitle}
+              >
+                <button
+                  onClick={() => setLang('en')}
+                  className={`px-2 h-7 text-[11px] font-bold tracking-wider rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    lang === 'en'
+                      ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
+                      : 'bg-transparent hover:bg-[#1b1d22] text-[#7c8390] hover:text-[#e4e6eb] border-transparent'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  onClick={() => setLang('ja')}
+                  className={`px-2 h-7 text-[11px] font-bold tracking-wider rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    lang === 'ja'
+                      ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
+                      : 'bg-transparent hover:bg-[#1b1d22] text-[#7c8390] hover:text-[#e4e6eb] border-transparent'
+                  }`}
+                >
+                  JP
+                </button>
+              </div>
+              <button
+                onClick={toggleFullscreen}
+                className={`w-7 h-7 flex items-center justify-center rounded-[2px] border transition-colors shrink-0 cursor-pointer ${
+                  isFullscreen
+                    ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
+                    : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#e4e6eb] border-[#2e323b] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
+                }`}
+                title={isFullscreen ? t.header.fullscreenExitTitle : t.header.fullscreenEnterTitle}
+                aria-label={isFullscreen ? t.header.fullscreenExitTitle : t.header.fullscreenEnterTitle}
+              >
+                {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              </button>
             </div>
           </div>
         </div>
@@ -4373,44 +4626,44 @@ export default function App() {
                   setBoxSelectMode(false);
                 }}
                 className={moduleBtn(placingType === null && !groundPaintMode && !boxSelectMode)}
-                title="配置済みオブジェクトの選択・移動 (Esc)"
+                title={t.toolbar.selectMoveTitle}
               >
-                <MousePointer2 size={12} /> 選択・移動
+                <MousePointer2 size={12} /> {t.toolbar.selectMove}
               </button>
               <button
                 onClick={toggleBoxSelectMode}
                 className={moduleBtn(boxSelectMode)}
-                title="左ドラッグの枠線で複数オブジェクトを一括選択（Shift追加対応）"
+                title={t.toolbar.boxSelectTitle}
               >
-                <Scan size={12} /> 範囲選択
+                <Scan size={12} /> {t.toolbar.boxSelect}
               </button>
               <button
                 onClick={toggleGroundPaintMode}
                 className={moduleBtn(groundPaintMode)}
-                title="地面の質感や色調を部分的に塗り分ける"
+                title={t.toolbar.groundPaintTitle}
               >
-                <Paintbrush size={12} /> 地面ペイント
+                <Paintbrush size={12} /> {t.toolbar.groundPaint}
               </button>
               <button
                 onClick={() => setSnapToGrid((s) => !s)}
                 className={moduleBtn(snapToGrid)}
-                title="0.5m単位でグリッド位置に吸着"
+                title={t.toolbar.gridSnapTitle}
               >
-                <Magnet size={12} /> 吸着
+                <Magnet size={12} /> {t.toolbar.gridSnap}
               </button>
               <button
                 onClick={() => setAutoHeightSnap((a) => !a)}
                 className={moduleBtn(autoHeightSnap)}
-                title="ONで人物や小物を太鼓橋・縁側・石・丘の段差上へ自動配置"
+                title={t.toolbar.heightSnapTitle}
               >
-                <ArrowUpDown size={12} /> 段差乗せ
+                <ArrowUpDown size={12} /> {t.toolbar.heightSnap}
               </button>
               <button
                 onClick={() => setContinuousMode((c) => !c)}
                 className={moduleBtn(continuousMode)}
-                title="ONで連続配置・連続ペイント（OFF時は左クリック1回で自動解除 / Shift押下で一時連続）"
+                title={t.toolbar.continuousTitle}
               >
-                <Repeat size={12} /> 連続
+                <Repeat size={12} /> {t.toolbar.continuous}
               </button>
             </div>
 
@@ -4422,17 +4675,17 @@ export default function App() {
                 onClick={handleUndo}
                 disabled={!canUndo}
                 className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                title="一つ前に戻る (Ctrl+Z)"
+                title={t.toolbar.undoTitle}
               >
-                <Undo2 size={12} /> 戻る
+                <Undo2 size={12} /> {t.toolbar.undo}
               </button>
               <button
                 onClick={handleRedo}
                 disabled={!canRedo}
                 className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                title="やり直す (Ctrl+Y)"
+                title={t.toolbar.redoTitle}
               >
-                <Redo2 size={12} /> 進む
+                <Redo2 size={12} /> {t.toolbar.redo}
               </button>
             </div>
 
@@ -4444,41 +4697,41 @@ export default function App() {
                 onClick={deleteSelectedObjects}
                 disabled={selectedIds.length === 0}
                 className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
-                title="選択中のオブジェクトを削除 (Delete)"
+                title={t.toolbar.deleteTitle}
               >
-                <Trash2 size={12} /> {selectedIds.length > 1 ? `削除(${selectedIds.length})` : '削除'}
+                <Trash2 size={12} /> {selectedIds.length > 1 ? t.toolbar.deleteMulti(selectedIds.length) : t.toolbar.deleteLabel}
               </button>
               <button
                 onClick={lockAllObjects}
                 disabled={objects.length === 0 || lockedCount === objects.length}
                 className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium rounded-[2px] border border-[#3a3629] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
-                title="配置中の全オブジェクトをロック（中心軸で安心して視点を回転できます）"
+                title={t.toolbar.lockAllTitle}
               >
-                <Lock size={11} /> 全ロック
+                <Lock size={11} /> {t.toolbar.lockAll}
               </button>
               <button
                 onClick={lockAllExceptSelected}
                 disabled={selectedIds.length === 0 || objects.length <= 1}
                 className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium rounded-[2px] border border-[#3a3629] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
-                title="選択中以外のオブジェクトをすべてロック（誤移動防止）"
+                title={t.toolbar.lockOthersTitle}
               >
-                <Lock size={11} /> 他ロック
+                <Lock size={11} /> {t.toolbar.lockOthers}
               </button>
               <button
                 onClick={unlockAllObjects}
                 disabled={lockedCount === 0}
                 className="flex items-center gap-1 px-2 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
-                title="すべてのオブジェクトロックを解除"
+                title={t.toolbar.unlockAllTitle}
               >
-                <Unlock size={11} /> 全解除
+                <Unlock size={11} /> {t.toolbar.unlockAll}
               </button>
               <button
                 onClick={handleAllClearClick}
                 disabled={objects.length === 0 && groundTileCount === 0}
                 className="flex items-center gap-1 px-2.5 h-7 text-[11px] font-medium rounded-[2px] border border-[#5a2c2c] bg-[#241616] hover:bg-[#382020] text-[#e5a8a8] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap cursor-pointer"
-                title="配置オブジェクトと地面ペイントをすべて消去（確認ダイアログ表示）"
+                title={t.toolbar.allClearTitle}
               >
-                <Trash2 size={11} /> オールクリア
+                <Trash2 size={11} /> {t.toolbar.allClear}
               </button>
             </div>
 
@@ -4492,20 +4745,20 @@ export default function App() {
                   setPaletteWindowCollapsed(false);
                 }}
                 className={moduleBtn(paletteWindowOpen)}
-                title="オブジェクト配置パレットの別窓を開閉"
+                title={t.toolbar.paletteBtnTitle}
               >
-                <AppWindow size={12} /> 配置別窓
+                <AppWindow size={12} /> {t.toolbar.paletteBtn}
               </button>
               {placingType && (
                 <div className="flex items-center gap-1.5 h-7 px-2 bg-[#1e1a14] border border-[#5c4520] rounded-[2px] text-[11px]">
-                  <span className="text-[#f59e0b] font-semibold">配置中: {ITEM_NAMES[placingType]}</span>
+                  <span className="text-[#f59e0b] font-semibold">{t.toolbar.placingBadge(itemNames[placingType])}</span>
                   <button
                     onClick={() => {
                       setPlacingType(null);
                       setHoverPoint(null);
                     }}
                     className="text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
-                    title="配置モードを解除"
+                    title={t.toolbar.cancelPlaceTitle}
                   >
                     <X size={12} />
                   </button>
@@ -5098,7 +5351,10 @@ export default function App() {
                       />
                     );
                     break;
-                  case 'bukeYashiki': rendered = <BukeYashiki {...props} timeOfDay={timeOfDay} />; break;
+                  case 'bukeYashiki':
+                    rendered = <BukeYashiki {...props} yashikiLength={getBukeYashikiLength(obj)} timeOfDay={timeOfDay} />;
+                    break;
+                  case 'hinomiYagura': rendered = <HinomiYagura {...props} timeOfDay={timeOfDay} />; break;
                   case 'samuraiHat': rendered = <SamuraiHat {...props} />; break;
                   case 'samuraiChonmage': rendered = <SamuraiChonmage {...props} />; break;
                   case 'daimyo': rendered = <Daimyo {...props} />; break;
@@ -5106,6 +5362,7 @@ export default function App() {
                   case 'ninja': rendered = <Ninja {...props} />; break;
                   case 'horse': rendered = <Horse {...props} />; break;
                   case 'kago': rendered = <Kago {...props} />; break;
+                  case 'hashigo': rendered = <Hashigo {...props} />; break;
                   default: rendered = null;
                 }
 
@@ -5186,28 +5443,28 @@ export default function App() {
           {studioMode === 'edit' ? (
             <div className="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-1.5">
               <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] px-3 py-1.5 shadow-md flex items-center gap-3 text-[11px]">
-                <span className="text-[#9ca3af] font-medium">視点</span>
-                <span className="text-[#f3f4f6] font-semibold">{VIEW_LABELS[viewMode]}</span>
+                <span className="text-[#9ca3af] font-medium">{t.hud.view}</span>
+                <span className="text-[#f3f4f6] font-semibold">{viewLabels[viewMode]}</span>
                 <span className="text-[#3f4450]">|</span>
-                <span className="text-[#9ca3af] font-medium">モード</span>
+                <span className="text-[#9ca3af] font-medium">{t.hud.mode}</span>
                 <span className={placingType || groundPaintMode || boxSelectMode ? 'text-[#f59e0b] font-semibold' : 'text-[#e5e7eb] font-medium'}>
                   {groundPaintMode
                     ? brushTool === 'erase'
-                      ? `地面消しゴム (${brushSize}×${brushSize}m)`
-                      : `地面ペイント: ${GROUND_TEXTURE_LABELS[brushConfig.texture]} (${brushSize}×${brushSize}m)`
+                      ? t.hud.groundEraser(brushSize)
+                      : t.hud.groundPaint(groundTextureLabels[brushConfig.texture], brushSize)
                     : boxSelectMode
-                      ? '範囲選択（左ドラッグで囲む）'
+                      ? t.hud.boxSelect
                       : placingType
-                        ? `配置: ${ITEM_NAMES[placingType]}`
+                        ? t.hud.placeMode(itemNames[placingType])
                         : selectedIds.length > 1
-                          ? `選択・移動 (${selectedIds.length}件選択中)`
-                          : '選択・移動'}
+                          ? t.hud.multiSelectMode(selectedIds.length)
+                          : t.hud.selectMoveMode}
                 </span>
                 {groundPaintMode && hoverCell && (
                   <>
                     <span className="text-[#3f4450]">|</span>
                     <span className="font-mono tabular-nums text-[#cfd4dc]">
-                      マス X {hoverCell[0]} / Z {hoverCell[1]}
+                      {t.hud.cellCoord(hoverCell[0], hoverCell[1])}
                     </span>
                   </>
                 )}
@@ -5226,22 +5483,22 @@ export default function App() {
               <button
                 onClick={() => switchStudioMode('edit')}
                 className={moduleBtn(false)}
-                title="設計・配置モードへ戻る"
+                title={t.hud.backToEditTitle}
               >
-                <MousePointer2 size={12} /> 設計へ
+                <MousePointer2 size={12} /> {t.hud.backToEdit}
               </button>
               <button
                 onClick={() => setMotionPlaying((p) => !p)}
                 className={moduleBtn(motionPlaying)}
-                title="キャラクター移動の再生/一時停止 (Space)"
+                title={t.hud.playPauseActorTitle}
               >
                 {motionPlaying ? <Pause size={12} /> : <Play size={12} />}
-                {motionPlaying ? '停止' : '再生'}
+                {motionPlaying ? t.hud.pause : t.hud.play}
               </button>
               <button
                 onClick={() => setBgmEnabled((b) => !b)}
                 className={moduleBtn(bgmEnabled)}
-                title={bgmEnabled ? 'BGMを停止' : '和風BGMを再生'}
+                title={bgmEnabled ? t.hud.bgmStopTitle : t.hud.bgmPlayTitle}
               >
                 {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
                 BGM
@@ -5249,25 +5506,28 @@ export default function App() {
               <button
                 onClick={() => setShowcaseHideHud(false)}
                 className={moduleBtn(false)}
-                title="パネル・操作バーを表示 (H / Esc)"
+                title={t.hud.showPanelsTitle}
               >
-                <Minimize2 size={12} /> パネル表示
+                <Minimize2 size={12} /> {t.hud.showPanels}
               </button>
             </div>
           ) : (
             <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none">
               <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] px-3 py-1.5 shadow-md flex items-center gap-3 text-[11px]">
-                <span className="text-[#9ca3af] font-medium">カメラ</span>
-                <span className="text-[#f3f4f6] font-semibold">{SHOWCASE_CAMERA_LABELS[showcaseCameraMode]}</span>
+                <span className="text-[#9ca3af] font-medium">{t.hud.cameraLabel}</span>
+                <span className="text-[#f3f4f6] font-semibold">{showcaseCameraLabels[showcaseCameraMode]}</span>
                 <span className="text-[#3f4450]">|</span>
-                <span className="text-[#9ca3af] font-medium">稼働</span>
+                <span className="text-[#9ca3af] font-medium">{t.hud.activeLabel}</span>
                 <span className="font-mono tabular-nums text-[#cfd4dc]">
-                  {actorObjects.filter((a) => a.motion && a.motion.kind !== 'none').length} / {actorObjects.length} 体
+                  {t.hud.actorRatio(
+                    actorObjects.filter((a) => a.motion && a.motion.kind !== 'none').length,
+                    actorObjects.length
+                  )}
                 </span>
                 {pickingRouteActorId && (
                   <>
                     <span className="text-[#3f4450]">|</span>
-                    <span className="text-[#f59e0b] font-semibold">盤面をクリックして経由地を追加 (Esc終了)</span>
+                    <span className="text-[#f59e0b] font-semibold">{t.hud.pickingRouteBanner}</span>
                   </>
                 )}
               </div>
@@ -5301,20 +5561,20 @@ export default function App() {
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e5e7eb] tracking-wide">
                   <GripHorizontal size={13} className="text-[#8e95a2]" />
-                  <span>配置パレット別窓</span>
+                  <span>{t.palette.title}</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => setPaletteWindowCollapsed((c) => !c)}
                     className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#20242c] hover:bg-[#2c313b] border border-[#323744] text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
-                    title={paletteWindowCollapsed ? '展開' : '折りたたみ'}
+                    title={paletteWindowCollapsed ? t.palette.expand : t.palette.collapse}
                   >
                     {paletteWindowCollapsed ? <Plus size={11} /> : <Minus size={11} />}
                   </button>
                   <button
                     onClick={() => setPaletteWindowOpen(false)}
                     className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#241a1a] hover:bg-[#382323] border border-[#472d2d] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer"
-                    title="別窓を閉じる"
+                    title={t.palette.close}
                   >
                     <X size={11} />
                   </button>
@@ -5324,103 +5584,109 @@ export default function App() {
               {!paletteWindowCollapsed && (
                 <div className="p-2.5 flex flex-col gap-2.5 max-h-[calc(100vh-175px)] overflow-y-auto dark-scrollbar">
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">植栽・地形</span>
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catTreesTerrain}</span>
                     <div className="grid grid-cols-2 gap-1">
                       <button onClick={() => togglePlaceType('tree')} className={moduleBtn(placingType === 'tree')}>
-                        <TreeDeciduous size={12} /> 丸い木
+                        <TreeDeciduous size={12} /> {itemNames.tree}
                       </button>
                       <button onClick={() => togglePlaceType('coneTree')} className={moduleBtn(placingType === 'coneTree')}>
-                        <TreePine size={12} /> とんがり木
+                        <TreePine size={12} /> {itemNames.coneTree}
                       </button>
                       <button onClick={() => togglePlaceType('bambooGrove')} className={moduleBtn(placingType === 'bambooGrove')}>
-                        <Sprout size={12} /> 竹藪
+                        <Sprout size={12} /> {itemNames.bambooGrove}
                       </button>
                       <button onClick={() => togglePlaceType('hill')} className={moduleBtn(placingType === 'hill')}>
-                        <Mountain size={12} /> 丘（山）
+                        <Mountain size={12} /> {itemNames.hill}
                       </button>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">石・水景</span>
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catStonesWater}</span>
                     <div className="grid grid-cols-2 gap-1">
                       <button onClick={() => togglePlaceType('stone')} className={moduleBtn(placingType === 'stone')}>
-                        <Hexagon size={12} /> 石
+                        <Hexagon size={12} /> {itemNames.stone}
                       </button>
                       <button onClick={() => togglePlaceType('faceStone')} className={moduleBtn(placingType === 'faceStone')}>
-                        <Smile size={12} /> 石頭
+                        <Smile size={12} /> {itemNames.faceStone}
                       </button>
                       <button onClick={() => togglePlaceType('karesansui')} className={moduleBtn(placingType === 'karesansui')}>
-                        <Grid3x3 size={12} /> 枯山水
+                        <Grid3x3 size={12} /> {itemNames.karesansui}
                       </button>
                       <button onClick={() => togglePlaceType('lantern')} className={moduleBtn(placingType === 'lantern')}>
-                        <Lamp size={12} /> 石灯籠
+                        <Lamp size={12} /> {itemNames.lantern}
                       </button>
                       <button onClick={() => togglePlaceType('pond')} className={moduleBtn(placingType === 'pond')}>
-                        <Circle size={12} /> 池
+                        <Circle size={12} /> {itemNames.pond}
                       </button>
                       <button onClick={() => togglePlaceType('river')} className={moduleBtn(placingType === 'river')}>
-                        <Waves size={12} /> 川
+                        <Waves size={12} /> {itemNames.river}
                       </button>
                       <button onClick={() => togglePlaceType('shishiodoshi')} className={moduleBtn(placingType === 'shishiodoshi')}>
-                        <Droplets size={12} /> 鹿威し
+                        <Droplets size={12} /> {itemNames.shishiodoshi}
                       </button>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">建築・塀・道</span>
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catArchPaths}</span>
                     <div className="grid grid-cols-2 gap-1">
                       <button onClick={() => togglePlaceType('ishidatami')} className={moduleBtn(placingType === 'ishidatami')}>
-                        <LayoutGrid size={12} /> 石畳
+                        <LayoutGrid size={12} /> {itemNames.ishidatami}
                       </button>
                       <button onClick={() => togglePlaceType('bridge')} className={moduleBtn(placingType === 'bridge')}>
-                        <Box size={12} /> 太鼓橋
+                        <Box size={12} /> {itemNames.bridge}
                       </button>
                       <button onClick={() => togglePlaceType('azumaya')} className={moduleBtn(placingType === 'azumaya')}>
-                        <Home size={12} /> 東屋
+                        <Home size={12} /> {itemNames.azumaya}
                       </button>
                       <button onClick={() => togglePlaceType('bambooFence')} className={moduleBtn(placingType === 'bambooFence')}>
-                        <Columns3 size={12} /> 竹垣
+                        <Columns3 size={12} /> {itemNames.bambooFence}
                       </button>
                       <button onClick={() => togglePlaceType('namakoWall')} className={moduleBtn(placingType === 'namakoWall')}>
-                        <Landmark size={12} /> 海鼠壁
+                        <Landmark size={12} /> {itemNames.namakoWall}
                       </button>
                       <button onClick={() => togglePlaceType('bukeYashiki')} className={moduleBtn(placingType === 'bukeYashiki')}>
-                        <Building2 size={12} /> 武家屋敷
+                        <Building2 size={12} /> {itemNames.bukeYashiki}
+                      </button>
+                      <button onClick={() => togglePlaceType('hinomiYagura')} className={moduleBtn(placingType === 'hinomiYagura')}>
+                        <Flame size={12} /> {itemNames.hinomiYagura}
                       </button>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">人物・馬</span>
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catActors}</span>
                     <div className="grid grid-cols-2 gap-1">
                       <button onClick={() => togglePlaceType('samuraiHat')} className={moduleBtn(placingType === 'samuraiHat')}>
-                        <User size={12} /> 菅笠武士
+                        <User size={12} /> {itemNames.samuraiHat}
                       </button>
                       <button onClick={() => togglePlaceType('samuraiChonmage')} className={moduleBtn(placingType === 'samuraiChonmage')}>
-                        <Swords size={12} /> 丁髷武士
+                        <Swords size={12} /> {itemNames.samuraiChonmage}
                       </button>
                       <button onClick={() => togglePlaceType('daimyo')} className={moduleBtn(placingType === 'daimyo')}>
-                        <Crown size={12} /> 大名
+                        <Crown size={12} /> {itemNames.daimyo}
                       </button>
                       <button onClick={() => togglePlaceType('princess')} className={moduleBtn(placingType === 'princess')}>
-                        <Flower2 size={12} /> お姫様
+                        <Flower2 size={12} /> {itemNames.princess}
                       </button>
                       <button onClick={() => togglePlaceType('ninja')} className={moduleBtn(placingType === 'ninja')}>
-                        <EyeOff size={12} /> 忍者
+                        <EyeOff size={12} /> {itemNames.ninja}
                       </button>
                       <button onClick={() => togglePlaceType('horse')} className={moduleBtn(placingType === 'horse')}>
-                        <Shield size={12} /> 馬
+                        <Shield size={12} /> {itemNames.horse}
                       </button>
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">小物・道具</span>
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catProps}</span>
                     <div className="grid grid-cols-2 gap-1">
                       <button onClick={() => togglePlaceType('kago')} className={moduleBtn(placingType === 'kago')}>
-                        <Archive size={12} /> 駕籠
+                        <Archive size={12} /> {itemNames.kago}
+                      </button>
+                      <button onClick={() => togglePlaceType('hashigo')} className={moduleBtn(placingType === 'hashigo')}>
+                        <AlignJustify size={12} /> {itemNames.hashigo}
                       </button>
                     </div>
                   </div>
@@ -5435,17 +5701,17 @@ export default function App() {
               <div className="bg-[#111317]/92 text-[#cfd4dc] px-3.5 py-1.5 rounded-[2px] text-[11px] font-medium border border-[#2c3038] shadow-md">
                 {groundPaintMode
                   ? continuousMode
-                    ? '[左ドラッグ] 連続ペイント・消去 / [右クリック・Esc] 解除'
-                    : '[左クリック/ドラッグ] 塗って自動解除 / [Shift+左] 連続塗り / [Esc] 解除'
+                    ? t.footer.paintCont
+                    : t.footer.paintOnce
                   : boxSelectMode
-                    ? '[左ドラッグ] 範囲で複数選択 / [Shift+左ドラッグ] 追加選択 / [右ドラッグ] 視点操作 / [Esc] 解除'
+                    ? t.footer.boxSelect
                     : placingType
                       ? continuousMode
-                        ? '[左クリック] 連続配置 / [右クリック・Esc] 配置終了'
-                        : '[左クリック] 配置して自動解除 / [Shift+左] 連続配置 / [右クリック・Esc] 解除'
+                        ? t.footer.placeCont
+                        : t.footer.placeOnce
                       : viewMode === 'top'
-                        ? '[左ドラッグ(物体)] 移動 / [Shift+左] 複数選択 / [左ドラッグ(盤面)] マップ移動 / [Delete] 削除'
-                        : '[左ドラッグ(物体)] 移動 / [Shift+左] 複数選択 / [左ドラッグ(盤面)] 視点回転 / [Delete] 削除'}
+                        ? t.footer.topIdle
+                        : t.footer.orbitIdle}
               </div>
             </div>
           ) : !showcaseHideHud ? (
@@ -5455,17 +5721,17 @@ export default function App() {
                   <button
                     onClick={() => setMotionPlaying((p) => !p)}
                     className={moduleBtn(motionPlaying)}
-                    title="自律移動を再生/一時停止 (Space)"
+                    title={t.showcaseDock.playPauseTitle}
                   >
                     {motionPlaying ? <Pause size={12} /> : <Play size={12} />}
-                    {motionPlaying ? '一時停止' : '再生'}
+                    {motionPlaying ? t.showcaseDock.pause : t.showcaseDock.play}
                   </button>
                   <button
                     onClick={() => setMotionResetTick((t) => t + 1)}
                     className={moduleBtn(false)}
-                    title="すべての人物・馬を初期配置へ戻す"
+                    title={t.showcaseDock.resetPosTitle}
                   >
-                    <RotateCw size={12} /> 定位置へ
+                    <RotateCw size={12} /> {t.showcaseDock.resetPos}
                   </button>
                 </div>
 
@@ -5475,30 +5741,30 @@ export default function App() {
                   <button
                     onClick={() => setShowcaseCameraMode('fixed')}
                     className={moduleBtn(showcaseCameraMode === 'fixed')}
-                    title="マウスで自由にカメラ操作（固定視点）"
+                    title={t.showcaseDock.camFixedTitle}
                   >
-                    <Compass size={12} /> 固定視点
+                    <Compass size={12} /> {t.showcaseDock.camFixed}
                   </button>
                   <button
                     onClick={() => setShowcaseCameraMode('orbitDrone')}
                     className={moduleBtn(showcaseCameraMode === 'orbitDrone')}
-                    title="庭園の中心を基準にゆっくり周回飛行"
+                    title={t.showcaseDock.camOrbitTitle}
                   >
-                    <Video size={12} /> 中心周回
+                    <Video size={12} /> {t.showcaseDock.camOrbit}
                   </button>
                   <button
                     onClick={() => setShowcaseCameraMode('lowDrone')}
                     className={moduleBtn(showcaseCameraMode === 'lowDrone')}
-                    title="地上目線に近い低空で庭園内をドラマチックに巡回"
+                    title={t.showcaseDock.camLowTitle}
                   >
-                    <Navigation size={12} /> 地上ツアー
+                    <Navigation size={12} /> {t.showcaseDock.camLow}
                   </button>
                   <button
                     onClick={() => setShowcaseCameraMode('followActor')}
                     className={moduleBtn(showcaseCameraMode === 'followActor')}
-                    title="選択したキャラクターや馬を追従撮影"
+                    title={t.showcaseDock.camFollowTitle}
                   >
-                    <Crosshair size={12} /> 追従撮影
+                    <Crosshair size={12} /> {t.showcaseDock.camFollow}
                   </button>
                 </div>
 
@@ -5507,7 +5773,7 @@ export default function App() {
                     <div className="w-px h-5 bg-[#282b33]" />
                     <div className="flex items-center gap-1.5 shrink-0">
                       {actorObjects.length === 0 ? (
-                        <span className="text-[10px] text-[#7c8390] px-1 whitespace-nowrap">人物・馬なし</span>
+                        <span className="text-[10px] text-[#7c8390] px-1 whitespace-nowrap">{t.showcaseDock.noActors}</span>
                       ) : (
                         <>
                           <select
@@ -5518,11 +5784,11 @@ export default function App() {
                               if (nextId) setShowcaseActorId(nextId);
                             }}
                             className="h-7 px-2 bg-[#17191f] border border-[#2e323b] rounded-[2px] text-[11px] text-[#e5e7eb] outline-none cursor-pointer"
-                            title="追従するキャラクター・馬を選択"
+                            title={t.showcaseDock.selectActorTitle}
                           >
                             {actorObjects.map((act, idx) => (
                               <option key={act.id} value={act.id}>
-                                #{idx + 1} {ITEM_NAMES[act.type]}
+                                #{idx + 1} {itemNames[act.type]}
                               </option>
                             ))}
                           </select>
@@ -5536,9 +5802,9 @@ export default function App() {
                                     ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706]'
                                     : 'bg-[#17191e] hover:bg-[#22252c] text-[#a5abb6] hover:text-[#e4e6eb] border-transparent'
                                 }`}
-                                title={`追従カメラ位置: ${FOLLOW_ANGLE_LABELS[angle]}`}
+                                title={t.showcaseDock.followAngleTitle(followAngleLabels[angle])}
                               >
-                                {FOLLOW_ANGLE_LABELS[angle]}
+                                {followAngleLabels[angle]}
                               </button>
                             ))}
                           </div>
@@ -5553,22 +5819,22 @@ export default function App() {
                 <button
                   onClick={() => setBgmEnabled((b) => !b)}
                   className={moduleBtn(bgmEnabled)}
-                  title={bgmEnabled ? 'BGMを停止' : 'BGMを再生'}
+                  title={bgmEnabled ? t.showcaseDock.bgmStopTitle : t.showcaseDock.bgmPlayTitle}
                 >
                   {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
                   {bgmEnabled
                     ? bgmSource === 'custom' && customBgm
-                      ? 'BGM: 読込'
-                      : 'BGM: 箏・尺八'
-                    : 'BGM'}
+                      ? t.showcaseDock.bgmCustom
+                      : t.showcaseDock.bgmBuiltin
+                    : t.showcaseDock.bgmOff}
                 </button>
 
                 <button
                   onClick={() => setShowcaseHideHud(true)}
                   className={moduleBtn(false)}
-                  title="UIを隠して全画面で鑑賞する (Hキー)"
+                  title={t.showcaseDock.hidePanelsTitle}
                 >
-                  <Maximize2 size={12} /> パネル隠す
+                  <Maximize2 size={12} /> {t.showcaseDock.hidePanels}
                 </button>
               </div>
             </div>
@@ -5585,12 +5851,12 @@ export default function App() {
               ) : (
                 <Layers size={13} className="text-[#9ca3af]" />
               )}
-              {studioMode === 'showcase' ? '鑑賞・モーション制御' : 'スタジオ制御パネル'}
+              {studioMode === 'showcase' ? t.sidebar.showcaseTitle : t.sidebar.studioTitle}
             </h2>
             <button
               onClick={() => setSidebarPos(sidebarPos === 'right' ? 'left' : 'right')}
               className="p-1.5 bg-[#1f2228] hover:bg-[#2a2e36] border border-[#303540] rounded-[2px] text-[#9ca3af] hover:text-[#f3f4f6] transition-colors cursor-pointer"
-              title="パネルの左右位置を切替"
+              title={t.sidebar.toggleSideTitle}
             >
               {sidebarPos === 'right' ? <PanelLeft size={14} /> : <PanelRight size={14} />}
             </button>
@@ -5608,7 +5874,7 @@ export default function App() {
                   : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
               }`}
             >
-              <span>オブジェクト</span>
+              <span>{t.sidebar.tabObjects}</span>
               <span className="font-mono tabular-nums text-[10px] text-[#d97706]">{objects.length}</span>
             </button>
             <button
@@ -5619,7 +5885,7 @@ export default function App() {
                   : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
               }`}
             >
-              <span>地面・下地</span>
+              <span>{t.sidebar.tabGround}</span>
               {groundTileCount > 0 && (
                 <span className="font-mono tabular-nums text-[10px] text-[#d97706]">{groundTileCount}</span>
               )}
@@ -5634,17 +5900,17 @@ export default function App() {
                   <div className="flex items-center justify-between mb-2 gap-1.5">
                     <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">
                       {selectedObjects.length > 1
-                        ? `複数選択中 (${selectedObjects.length}件)`
-                        : '選択中のオブジェクト'}
+                        ? t.inspector.multiSelected(selectedObjects.length)
+                        : t.inspector.selectedObject}
                     </span>
                     <div className="flex items-center gap-1">
                       {selectedObjects.length > 0 && objects.length > selectedObjects.length && (
                         <button
                           onClick={lockAllExceptSelected}
                           className="px-1.5 h-5 text-[10px] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] border border-[#3a3629] rounded-[2px] cursor-pointer flex items-center gap-1"
-                          title="選択中以外をすべてロック"
+                          title={t.inspector.lockOthersTitle}
                         >
-                          <Lock size={9} /> 他をロック
+                          <Lock size={9} /> {t.inspector.lockOthers}
                         </button>
                       )}
                       {selectedObj && (
@@ -5656,10 +5922,10 @@ export default function App() {
                                 ? 'bg-[#2b2314] text-[#f59e0b] border-[#664b1e]'
                                 : 'bg-[#1f2228] text-[#9ca3af] hover:text-[#f3f4f6] border-[#323742]'
                             }`}
-                            title={selectedObj.locked ? 'ロック解除' : '誤移動防止のためロック'}
+                            title={selectedObj.locked ? t.inspector.unlockTitle : t.inspector.lockTitle}
                           >
                             {selectedObj.locked ? <Lock size={9} /> : <Unlock size={9} />}
-                            {selectedObj.locked ? 'ロック中' : 'ロック'}
+                            {selectedObj.locked ? t.inspector.locked : t.inspector.lock}
                           </button>
                           <span className="text-[10px] font-mono tabular-nums text-[#d97706]">
                             #{String(objects.indexOf(selectedObj) + 1).padStart(2, '0')}
@@ -5670,9 +5936,9 @@ export default function App() {
                         <button
                           onClick={() => setSelectedIds([])}
                           className="px-1.5 h-5 text-[10px] bg-[#1f2228] hover:bg-[#2a2e36] text-[#9ca3af] hover:text-[#f3f4f6] border border-[#323742] rounded-[2px] cursor-pointer"
-                          title="選択を解除 (Esc)"
+                          title={t.inspector.clearSelTitle}
                         >
-                          解除
+                          {t.inspector.clearSel}
                         </button>
                       )}
                     </div>
@@ -5684,7 +5950,7 @@ export default function App() {
                     return (
                       <div className="flex flex-col gap-2.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-[#eef0f3]">{ITEM_NAMES[selectedObj.type]}</span>
+                          <span className="text-xs font-semibold text-[#eef0f3]">{itemNames[selectedObj.type]}</span>
                           <span className="text-[11px] font-mono tabular-nums text-[#9ca3af]">
                             X {selectedObj.position[0].toFixed(1)} · Y {selectedObj.position[1].toFixed(2)} · Z {selectedObj.position[2].toFixed(1)}
                           </span>
@@ -5692,19 +5958,19 @@ export default function App() {
 
                         {isLocked && (
                           <div className="px-2 py-1 bg-[#221c12] border border-[#523f1e] rounded-[2px] flex items-center justify-between text-[10px] text-[#e2b96f]">
-                            <span>ロック中（盤面での移動・削除無効）</span>
+                            <span>{t.inspector.lockedBanner}</span>
                             <button
                               onClick={() => toggleLockObjects([selectedObj.id], false)}
                               className="px-1.5 py-0.5 bg-[#2d2517] hover:bg-[#3a2f1d] border border-[#664e26] rounded-[2px] text-[#fbbf24] cursor-pointer"
                             >
-                              解除
+                              {t.inspector.unlockBtn}
                             </button>
                           </div>
                         )}
 
                         <div className={`flex flex-col gap-2 py-2 border-y border-[#24272f] ${isLocked ? 'opacity-45 pointer-events-none' : ''}`}>
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">位置高さ</span>
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">{t.inspector.elevation}</span>
                             <input
                               type="range"
                               disabled={isLocked}
@@ -5753,14 +6019,14 @@ export default function App() {
                                 });
                               }}
                               className="px-1.5 h-5 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer shrink-0"
-                              title="位置高さを地面(0.00m)へ戻す"
+                              title={t.inspector.resetZeroTitle}
                             >
                               0m
                             </button>
                           </div>
 
                           <div className="flex items-center gap-2.5">
-                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">サイズ</span>
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">{t.inspector.scale}</span>
                             <input
                               type="range"
                               disabled={isLocked}
@@ -5792,11 +6058,12 @@ export default function App() {
                             </span>
                           </div>
 
-                          {selectedObj.type === 'namakoWall' && (() => {
-                            const wallLen = getNamakoLength(selectedObj);
+                          {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki') && (() => {
+                            const isYashiki = selectedObj.type === 'bukeYashiki';
+                            const curLen = isYashiki ? getBukeYashikiLength(selectedObj) : getNamakoLength(selectedObj);
                             return (
                               <div className="flex items-center gap-2.5">
-                                <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">横幅</span>
+                                <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">{t.inspector.width}</span>
                                 <input
                                   type="range"
                                   disabled={isLocked}
@@ -5805,10 +6072,10 @@ export default function App() {
                                   }}
                                   onPointerUp={() => finishDragGesture()}
                                   onBlur={() => finishDragGesture()}
-                                  min="2.0"
+                                  min={isYashiki ? '5.6' : '2.0'}
                                   max="24.0"
-                                  step="0.5"
-                                  value={wallLen}
+                                  step={isYashiki ? '0.2' : '0.5'}
+                                  value={curLen}
                                   onChange={(e) => {
                                     const newLen = parseFloat(e.target.value);
                                     dispatchHistory({
@@ -5824,14 +6091,14 @@ export default function App() {
                                   className="industrial-slider flex-1"
                                 />
                                 <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-9 text-right">
-                                  {wallLen.toFixed(1)}m
+                                  {curLen.toFixed(1)}m
                                 </span>
                               </div>
                             );
                           })()}
 
                           <div className="flex items-center gap-2.5">
-                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">縦倍率</span>
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">{t.inspector.heightScale}</span>
                             <input
                               type="range"
                               disabled={isLocked}
@@ -5865,7 +6132,7 @@ export default function App() {
 
                           <div className="flex flex-col gap-1.5">
                             <div className="flex items-center gap-2.5">
-                              <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">回転</span>
+                              <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">{t.inspector.rotation}</span>
                               <input
                                 type="range"
                                 disabled={isLocked}
@@ -5940,9 +6207,9 @@ export default function App() {
                                     });
                                   }}
                                   className="px-2 h-6 text-[10px] bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
-                                  title="最も近い90度単位の角度へ合わせる"
+                                  title={t.inspector.snap90Title}
                                 >
-                                  直角補正
+                                  {t.inspector.snap90}
                                 </button>
                                 <button
                                   disabled={isLocked}
@@ -5975,14 +6242,14 @@ export default function App() {
                             onClick={() => duplicateObject(selectedObj)}
                             className="flex items-center justify-center gap-1.5 h-7 text-[11px] font-medium bg-[#22252c] hover:bg-[#2c303a] text-[#dce0e6] border border-[#343944] rounded-[2px] transition-colors cursor-pointer"
                           >
-                            <Copy size={12} /> 複製
+                            <Copy size={12} /> {t.inspector.duplicate}
                           </button>
                           <button
                             onClick={() => deleteObject(selectedObj.id)}
                             disabled={isLocked}
                             className="flex items-center justify-center gap-1.5 h-7 text-[11px] font-medium bg-[#271818] hover:bg-[#3a2121] text-[#eab0b0] border border-[#4e2d2d] rounded-[2px] transition-colors cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
                           >
-                            <Trash2 size={12} /> 削除
+                            <Trash2 size={12} /> {t.inspector.deleteBtn}
                           </button>
                         </div>
                       </div>
@@ -5995,19 +6262,19 @@ export default function App() {
                       <div className="flex flex-col gap-2.5">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="text-[#cfd4dc]">
-                            移動可能 <strong className="font-mono text-[#d97706]">{unlockedSelCount}</strong>件
+                            {t.inspector.movablePrefix} <strong className="font-mono text-[#d97706]">{t.inspector.countUnit(unlockedSelCount)}</strong>
                             {lockedSelCount > 0 && (
-                              <span className="text-[#8e95a2] ml-1.5">(ロック {lockedSelCount}件)</span>
+                              <span className="text-[#8e95a2] ml-1.5">{t.inspector.lockedInline(lockedSelCount)}</span>
                             )}
                           </span>
                         </div>
                         <div className="text-[10px] text-[#8e95a2] leading-relaxed">
-                          盤面上で選択中のどれか1つをドラッグすると、未ロックの{unlockedSelCount}件を相対位置を保ったままごっそり一括移動できます。
+                          {t.inspector.multiDragHint(unlockedSelCount)}
                         </div>
 
                         <div className="flex flex-col gap-2 py-2 border-y border-[#24272f]">
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">一括高さ</span>
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">{t.inspector.batchHeight}</span>
                             <div className="flex items-center gap-1 flex-wrap justify-end">
                               <button
                                 disabled={allLocked}
@@ -6041,7 +6308,7 @@ export default function App() {
                                 disabled={allLocked}
                                 onClick={() => adjustSelectedHeight('zero')}
                                 className="px-1.5 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35"
-                                title="全員を地面(0m)へ戻す"
+                                title={t.inspector.resetAllZeroTitle}
                               >
                                 0m
                               </button>
@@ -6049,15 +6316,15 @@ export default function App() {
                                 disabled={allLocked}
                                 onClick={snapSelectedToSurface}
                                 className="px-1.5 h-6 text-[10px] bg-[#222018] hover:bg-[#2f2b1d] text-[#e2c285] border border-[#4a4129] rounded-[2px] cursor-pointer disabled:opacity-35"
-                                title="各自の足元にある橋や縁側の段差面へ乗せる"
+                                title={t.inspector.toSurfaceTitle}
                               >
-                                段差乗せ
+                                {t.inspector.toSurface}
                               </button>
                             </div>
                           </div>
 
                           <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">一括回転（重心基準）</span>
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">{t.inspector.batchRotate}</span>
                             <div className="flex items-center gap-1">
                               <button
                                 disabled={allLocked}
@@ -6082,28 +6349,28 @@ export default function App() {
                             onClick={duplicateSelectedObjects}
                             className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium bg-[#22252c] hover:bg-[#2c303a] text-[#dce0e6] border border-[#343944] rounded-[2px] transition-colors cursor-pointer"
                           >
-                            <Copy size={11} /> 複製
+                            <Copy size={11} /> {t.inspector.duplicate}
                           </button>
                           <button
                             onClick={() => toggleLockObjects(selectedIds, !allLocked)}
                             className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] border border-[#3a3629] rounded-[2px] transition-colors cursor-pointer"
                           >
                             {allLocked ? <Unlock size={11} /> : <Lock size={11} />}
-                            {allLocked ? '解除' : 'ロック'}
+                            {allLocked ? t.inspector.unlockBtn : t.inspector.lock}
                           </button>
                           <button
                             onClick={deleteSelectedObjects}
                             disabled={allLocked}
                             className="flex items-center justify-center gap-1 h-7 text-[11px] font-medium bg-[#271818] hover:bg-[#3a2121] text-[#eab0b0] border border-[#4e2d2d] rounded-[2px] transition-colors cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
                           >
-                            <Trash2 size={11} /> 削除
+                            <Trash2 size={11} /> {t.inspector.deleteBtn}
                           </button>
                         </div>
                       </div>
                     );
                   })() : (
                     <div className="text-[11px] text-[#6d7480] py-1 leading-relaxed">
-                      盤面や一覧で選択、または「範囲選択」や「Shift+クリック」で複数選んで一括移動できます。
+                      {t.inspector.emptySelectionHint}
                     </div>
                   )}
                 </div>
@@ -6113,7 +6380,7 @@ export default function App() {
                   <div className="flex flex-col gap-2.5">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">
-                        種類別グループ管理 <span className="font-mono tabular-nums text-[#cfd4dc] ml-1">({objects.length})</span>
+                        {t.inspector.groupedHeading} <span className="font-mono tabular-nums text-[#cfd4dc] ml-1">({objects.length})</span>
                       </h3>
                       {activeTab === 'all' && groupedTypes.length > 1 && (
                         <div className="flex items-center gap-1">
@@ -6127,13 +6394,13 @@ export default function App() {
                             }}
                             className="px-1.5 py-0.5 text-[10px] bg-[#1a1c21] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2b2e37] rounded-[2px] cursor-pointer"
                           >
-                            全開
+                            {t.inspector.expandAll}
                           </button>
                           <button
                             onClick={() => setCollapsedGroups({})}
                             className="px-1.5 py-0.5 text-[10px] bg-[#1a1c21] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2b2e37] rounded-[2px] cursor-pointer"
                           >
-                            全閉
+                            {t.inspector.collapseAll}
                           </button>
                         </div>
                       )}
@@ -6149,7 +6416,7 @@ export default function App() {
                             : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
                         }`}
                       >
-                        すべて <span className="font-mono tabular-nums ml-0.5">{objects.length}</span>
+                        {t.inspector.allTab} <span className="font-mono tabular-nums ml-0.5">{objects.length}</span>
                       </button>
                       {groupedTypes.map(([type, list]) => (
                         <button
@@ -6161,7 +6428,7 @@ export default function App() {
                               : 'bg-[#17191e] text-[#9ca3af] hover:text-[#e5e7eb] border-[#272a32]'
                           }`}
                         >
-                          {ITEM_NAMES[type]} <span className="font-mono tabular-nums text-[#d97706] ml-0.5">{list.length}</span>
+                          {itemNames[type]} <span className="font-mono tabular-nums text-[#d97706] ml-0.5">{list.length}</span>
                         </button>
                       ))}
                     </div>
@@ -6200,7 +6467,7 @@ export default function App() {
                                       <ChevronDown size={13} className="text-[#8e95a2]" />
                                     ))}
                                   <span className="text-[11px] font-semibold text-[#e5e7eb]">
-                                    {ITEM_NAMES[type]}
+                                    {itemNames[type]}
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-1.5">
@@ -6213,9 +6480,9 @@ export default function App() {
                                       );
                                     }}
                                     className="px-1.5 py-0.5 text-[9px] bg-[#22252d] hover:bg-[#2e323c] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
-                                    title="この種類のオブジェクトをすべて選択（Shift追加対応）"
+                                    title={t.inspector.selectAllTitle}
                                   >
-                                    全選択
+                                    {t.inspector.selectAllBtn}
                                   </button>
                                   <button
                                     onClick={(e) => {
@@ -6230,12 +6497,12 @@ export default function App() {
                                         ? 'bg-[#2b2314] border-[#664b1e] text-[#f59e0b]'
                                         : 'bg-[#22252d] hover:bg-[#2e323c] border-[#323742] text-[#9ca3af] hover:text-[#e5e7eb]'
                                     }`}
-                                    title={allGroupLocked ? 'この種類をすべてロック解除' : 'この種類をすべてロック'}
+                                    title={allGroupLocked ? t.inspector.groupUnlockTitle : t.inspector.groupLockTitle}
                                   >
                                     {allGroupLocked ? <Lock size={10} /> : <Unlock size={10} />}
                                   </button>
                                   <span className="text-[10px] font-mono tabular-nums text-[#d97706] font-semibold min-w-[26px] text-right">
-                                    {list.length}個
+                                    {t.inspector.groupCountUnit(list.length)}
                                   </span>
                                 </div>
                               </div>
@@ -6283,7 +6550,9 @@ export default function App() {
                                             <span className="text-[11px] font-mono tabular-nums text-[#cfd4dc]">
                                               {obj.type === 'namakoWall'
                                                 ? `W ${getNamakoLength(obj).toFixed(1)}m · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`
-                                                : `S ${obj.scale.toFixed(1)} · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`}
+                                                : obj.type === 'bukeYashiki'
+                                                  ? `W ${getBukeYashikiLength(obj).toFixed(1)}m · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`
+                                                  : `S ${obj.scale.toFixed(1)} · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`}
                                             </span>
                                           </div>
                                           <div className="text-[10px] font-mono tabular-nums text-[#7c8390]">
@@ -6302,7 +6571,7 @@ export default function App() {
                                                 ? 'bg-[#2b2314] border-[#664b1e] text-[#f59e0b] hover:bg-[#382d19]'
                                                 : 'bg-[#1f2228] hover:bg-[#2c303a] border-[#2f343f] text-[#8e95a2] hover:text-[#f3f4f6]'
                                             }`}
-                                            title={obj.locked ? 'ロック解除' : '誤移動防止のためロック'}
+                                            title={obj.locked ? t.inspector.unlockTitle : t.inspector.lockTitle}
                                           >
                                             {obj.locked ? <Lock size={12} /> : <Unlock size={12} />}
                                           </button>
@@ -6312,7 +6581,7 @@ export default function App() {
                                               duplicateObject(obj);
                                             }}
                                             className="p-1 bg-[#1f2228] hover:bg-[#2c303a] border border-[#2f343f] rounded-[2px] text-[#9ca3af] hover:text-[#f3f4f6] transition-colors cursor-pointer"
-                                            title="複製"
+                                            title={t.inspector.duplicate}
                                           >
                                             <Copy size={12} />
                                           </button>
@@ -6323,7 +6592,7 @@ export default function App() {
                                             }}
                                             disabled={Boolean(obj.locked)}
                                             className="p-1 bg-[#221717] hover:bg-[#362020] border border-[#442a2a] rounded-[2px] text-[#c78d8d] hover:text-[#fca5a5] transition-colors cursor-pointer disabled:opacity-30 disabled:pointer-events-none"
-                                            title={obj.locked ? 'ロック中は削除できません' : '削除'}
+                                            title={obj.locked ? t.inspector.deleteLockedTitle : t.inspector.deleteBtn}
                                           >
                                             <Trash2 size={12} />
                                           </button>
@@ -6340,7 +6609,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="text-center text-[#6d7480] text-[11px] py-6 border border-dashed border-[#2b2e37] rounded-[2px] bg-[#15171b]">
-                    配置されたオブジェクトはありません
+                    {t.inspector.noObjects}
                   </div>
                 )}
               </>
@@ -6350,19 +6619,19 @@ export default function App() {
                 {/* 1. 地面全体設定（下地ベース） */}
                 <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">地面全体の設定（下地ベース）</span>
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.ground.baseHeading}</span>
                     <button
                       onClick={resetGroundConfig}
                       className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
-                      title="下地の質感・色・明るさを初期値に戻す"
+                      title={t.ground.resetTitle}
                     >
-                      <RotateCcw size={10} /> 初期化
+                      <RotateCcw size={10} /> {t.ground.reset}
                     </button>
                   </div>
 
                   {/* 質感選択 */}
                   <div className="flex flex-col gap-1">
-                    <span className="text-[10px] text-[#9ca3af] font-medium">質感</span>
+                    <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.texture}</span>
                     <div className="grid grid-cols-3 gap-1">
                       {GROUND_KINDS.map((kind) => (
                         <button
@@ -6374,7 +6643,7 @@ export default function App() {
                               : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
                           }`}
                         >
-                          {GROUND_TEXTURE_LABELS[kind]}
+                          {groundTextureLabels[kind]}
                         </button>
                       ))}
                     </div>
@@ -6383,7 +6652,7 @@ export default function App() {
                   {/* 色調スウォッチ＆カラーピッカー */}
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[#9ca3af] font-medium">色調</span>
+                      <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.color}</span>
                       <div className="flex items-center gap-1.5">
                         <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
                           {groundConfig.color}
@@ -6409,24 +6678,24 @@ export default function App() {
                       </div>
                     </div>
                     <div className="grid grid-cols-4 gap-1">
-                      {GROUND_COLOR_SWATCHES.map((sw) => {
+                      {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
                         const active = groundConfig.color.toLowerCase() === sw.color.toLowerCase();
                         return (
                           <button
-                            key={sw.label}
+                            key={sw.color}
                             onClick={() => commitGroundConfig({ color: sw.color })}
                             className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
                               active
                                 ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
                                 : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
                             }`}
-                            title={sw.label}
+                            title={sw[lang]}
                           >
                             <span
                               className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
                               style={{ backgroundColor: sw.color }}
                             />
-                            <span className="truncate">{sw.label}</span>
+                            <span className="truncate">{sw[lang]}</span>
                           </button>
                         );
                       })}
@@ -6435,7 +6704,7 @@ export default function App() {
 
                   {/* 明るさスライダー */}
                   <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">明るさ</span>
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
                     <input
                       type="range"
                       onPointerDown={() => {
@@ -6468,9 +6737,9 @@ export default function App() {
                 {/* 2. 部分カスタマイズ（エリア塗り分けブラシ） */}
                 <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">部分カスタマイズ（塗り分け）</span>
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.ground.localHeading}</span>
                     <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc]">
-                      {groundTileCount} マス
+                      {t.ground.cellsCount(groundTileCount)}
                     </span>
                   </div>
 
@@ -6489,7 +6758,7 @@ export default function App() {
                           : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
                       }`}
                     >
-                      <Paintbrush size={12} /> 部分ペイント
+                      <Paintbrush size={12} /> {t.ground.paintBtn}
                     </button>
                     <button
                       onClick={() => {
@@ -6504,7 +6773,7 @@ export default function App() {
                           : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
                       }`}
                     >
-                      <Eraser size={12} /> 消しゴム
+                      <Eraser size={12} /> {t.ground.eraserBtn}
                     </button>
                   </div>
 
@@ -6516,13 +6785,13 @@ export default function App() {
                       }}
                       className="h-7 text-[11px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#21242c] hover:bg-[#2a2e38] text-[#e5e7eb] transition-colors cursor-pointer"
                     >
-                      選択・移動モードへ戻る (Esc)
+                      {t.ground.backToSelectBtn}
                     </button>
                   )}
 
                   {/* ブラシサイズ */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">範囲サイズ</span>
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">{t.ground.brushSize}</span>
                     <div className="grid grid-cols-3 gap-1 flex-1">
                       {([1, 3, 5] as BrushSize[]).map((sz) => (
                         <button
@@ -6543,13 +6812,13 @@ export default function App() {
                   {/* ブラシ質感 */}
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[#9ca3af] font-medium">塗る質感</span>
+                      <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.brushTexture}</span>
                       <button
                         onClick={() => setBrushConfig({ ...groundConfig })}
                         className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
-                        title="全体設定の質感・色・明るさをブラシへコピー"
+                        title={t.ground.copyBaseTitle}
                       >
-                        全体設定を引用
+                        {t.ground.copyBase}
                       </button>
                     </div>
                     <div className="grid grid-cols-3 gap-1">
@@ -6566,7 +6835,7 @@ export default function App() {
                               : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
                           }`}
                         >
-                          {GROUND_TEXTURE_LABELS[kind]}
+                          {groundTextureLabels[kind]}
                         </button>
                       ))}
                     </div>
@@ -6575,7 +6844,7 @@ export default function App() {
                   {/* ブラシ色調 */}
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[#9ca3af] font-medium">塗る色調</span>
+                      <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.brushColor}</span>
                       <div className="flex items-center gap-1.5">
                         <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
                           {brushConfig.color}
@@ -6592,11 +6861,11 @@ export default function App() {
                       </div>
                     </div>
                     <div className="grid grid-cols-4 gap-1">
-                      {GROUND_COLOR_SWATCHES.map((sw) => {
+                      {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
                         const active = brushConfig.color.toLowerCase() === sw.color.toLowerCase();
                         return (
                           <button
-                            key={sw.label}
+                            key={sw.color}
                             onClick={() => {
                               setBrushConfig((prev) => ({ ...prev, color: sw.color }));
                               setBrushTool('paint');
@@ -6606,13 +6875,13 @@ export default function App() {
                                 ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
                                 : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
                             }`}
-                            title={sw.label}
+                            title={sw[lang]}
                           >
                             <span
                               className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
                               style={{ backgroundColor: sw.color }}
                             />
-                            <span className="truncate">{sw.label}</span>
+                            <span className="truncate">{sw[lang]}</span>
                           </button>
                         );
                       })}
@@ -6621,7 +6890,7 @@ export default function App() {
 
                   {/* ブラシ明るさ */}
                   <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">明るさ</span>
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
                     <input
                       type="range"
                       min="0.3"
@@ -6645,14 +6914,14 @@ export default function App() {
                     disabled={groundTileCount === 0}
                     className="h-7 text-[11px] font-medium rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <Trash2 size={12} /> 部分塗装をすべて消去
+                    <Trash2 size={12} /> {t.ground.clearTiles}
                   </button>
                 </div>
 
                 {/* 3. 地上の下（外周ベース・モノトーン濃度） */}
                 <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">地上の下（背景モノトーン）</span>
+                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.ground.backdropHeading}</span>
                     <div className="flex items-center gap-1.5">
                       <span
                         className="w-3 h-3 rounded-[1px] border border-[#4b515e]"
@@ -6666,12 +6935,12 @@ export default function App() {
 
                   {/* モノトーンプリセット */}
                   <div className="grid grid-cols-5 gap-1">
-                    {BACKDROP_PRESETS.map((preset) => {
+                    {BACKDROP_PRESETS_I18N.map((preset) => {
                       const active = backdropTone === preset.tone;
                       const swatchHex = monotoneToneToHex(preset.tone);
                       return (
                         <button
-                          key={preset.label}
+                          key={preset.tone}
                           onClick={() => setBackdropTone(preset.tone)}
                           className={`flex items-center justify-center gap-1 h-6 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
                             active
@@ -6683,7 +6952,7 @@ export default function App() {
                             className="w-2.5 h-2.5 rounded-[1px] border border-[#4b515e] shrink-0"
                             style={{ backgroundColor: swatchHex }}
                           />
-                          <span>{preset.label}</span>
+                          <span>{preset[lang]}</span>
                         </button>
                       );
                     })}
@@ -6691,7 +6960,7 @@ export default function App() {
 
                   {/* 濃度スライダー */}
                   <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">濃度</span>
+                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.tone}</span>
                     <input
                       type="range"
                       min="0"
@@ -6716,9 +6985,9 @@ export default function App() {
             {/* 1. ドローンカメラ＆固定視点コントロール */}
             <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">ドローン・視点モード</span>
+                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.showcasePanel.droneHeading}</span>
                 <span className="text-[10px] font-mono text-[#d97706]">
-                  {showcaseCameraMode === 'fixed' ? 'MANUAL' : 'AUTO'}
+                  {showcaseCameraMode === 'fixed' ? t.showcasePanel.manualTag : t.showcasePanel.autoTag}
                 </span>
               </div>
 
@@ -6727,42 +6996,42 @@ export default function App() {
                   onClick={() => setShowcaseCameraMode('fixed')}
                   className={moduleBtn(showcaseCameraMode === 'fixed')}
                 >
-                  <Compass size={12} /> 固定・自由操作
+                  <Compass size={12} /> {t.showcasePanel.camFixed}
                 </button>
                 <button
                   onClick={() => setShowcaseCameraMode('orbitDrone')}
                   className={moduleBtn(showcaseCameraMode === 'orbitDrone')}
                 >
-                  <Video size={12} /> 中心周回ドローン
+                  <Video size={12} /> {t.showcasePanel.camOrbit}
                 </button>
                 <button
                   onClick={() => setShowcaseCameraMode('lowDrone')}
                   className={moduleBtn(showcaseCameraMode === 'lowDrone')}
                 >
-                  <Navigation size={12} /> 地上目線ツアー
+                  <Navigation size={12} /> {t.showcasePanel.camLow}
                 </button>
                 <button
                   onClick={() => setShowcaseCameraMode('followActor')}
                   className={moduleBtn(showcaseCameraMode === 'followActor')}
                 >
-                  <Crosshair size={12} /> キャラ追従
+                  <Crosshair size={12} /> {t.showcasePanel.camFollow}
                 </button>
               </div>
 
               {showcaseCameraMode === 'fixed' && (
                 <div className="flex flex-col gap-1.5 pt-1 border-t border-[#24272f]">
                   <p className="text-[10px] text-[#8e95a2] leading-relaxed">
-                    左ドラッグで回転・右ドラッグで移動・ホイールでズーム。下の視点プリセットも使用できます。
+                    {t.showcasePanel.manualHint}
                   </p>
                   <div className="grid grid-cols-3 gap-1">
                     <button onClick={() => switchViewMode('street')} className={moduleBtn(false)}>
-                      <Eye size={11} /> 地上目線
+                      <Eye size={11} /> {t.showcasePanel.presetStreet}
                     </button>
                     <button onClick={() => switchViewMode('3d')} className={moduleBtn(false)}>
-                      <Box size={11} /> 3D俯瞰
+                      <Box size={11} /> {t.showcasePanel.preset3d}
                     </button>
                     <button onClick={() => switchViewMode('top')} className={moduleBtn(false)}>
-                      <MapIcon size={11} /> 真上
+                      <MapIcon size={11} /> {t.showcasePanel.presetTop}
                     </button>
                   </div>
                 </div>
@@ -6771,7 +7040,7 @@ export default function App() {
               {showcaseCameraMode === 'orbitDrone' && (
                 <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">高度</span>
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.height}</span>
                     <input
                       type="range"
                       min="1.4"
@@ -6788,7 +7057,7 @@ export default function App() {
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">半径</span>
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.radius}</span>
                     <input
                       type="range"
                       min="6.0"
@@ -6805,7 +7074,7 @@ export default function App() {
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">速度</span>
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.speed}</span>
                     <input
                       type="range"
                       min="0.2"
@@ -6827,7 +7096,7 @@ export default function App() {
               {showcaseCameraMode === 'lowDrone' && (
                 <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">低空高</span>
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.lowAltitude}</span>
                     <input
                       type="range"
                       min="1.2"
@@ -6844,7 +7113,7 @@ export default function App() {
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">速度</span>
+                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.speed}</span>
                     <input
                       type="range"
                       min="0.2"
@@ -6867,12 +7136,12 @@ export default function App() {
                 <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
                   {actorObjects.length === 0 ? (
                     <div className="text-[10px] text-[#7c8390]">
-                      庭園内に人物または馬が配置されていません。
+                      {t.showcasePanel.noActors}
                     </div>
                   ) : (
                     <>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">対象</span>
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.target}</span>
                         <select
                           value={followTargetId ?? ''}
                           onChange={(e) => {
@@ -6884,13 +7153,13 @@ export default function App() {
                         >
                           {actorObjects.map((act, idx) => (
                             <option key={act.id} value={act.id}>
-                              #{idx + 1} {ITEM_NAMES[act.type]}
+                              #{idx + 1} {itemNames[act.type]}
                             </option>
                           ))}
                         </select>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">視点</span>
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.angle}</span>
                         <div className="grid grid-cols-4 gap-1 flex-1">
                           {(['back', 'sideLeft', 'sideRight', 'front'] as FollowAngle[]).map((angle) => (
                             <button
@@ -6902,13 +7171,13 @@ export default function App() {
                                   : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
                               }`}
                             >
-                              {FOLLOW_ANGLE_LABELS[angle]}
+                              {followAngleLabels[angle]}
                             </button>
                           ))}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">距離</span>
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.distance}</span>
                         <input
                           type="range"
                           min="2.5"
@@ -6925,7 +7194,7 @@ export default function App() {
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">高さ</span>
+                        <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.camHeight}</span>
                         <input
                           type="range"
                           min="1.1"
@@ -6952,14 +7221,14 @@ export default function App() {
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2] flex items-center gap-1.5">
                   <Music size={11} className="text-[#d97706]" />
-                  鑑賞BGM・和楽器サウンド
+                  {t.showcasePanel.bgmHeading}
                 </span>
                 <span className="text-[10px] font-mono text-[#cfd4dc]">
                   {!bgmEnabled
-                    ? '停止中'
+                    ? t.showcasePanel.bgmStatusOff
                     : bgmSource === 'custom' && customBgm
-                      ? '読込音源'
-                      : '箏・尺八'}
+                      ? t.showcasePanel.bgmStatusCustom
+                      : t.showcasePanel.bgmStatusBuiltin}
                 </span>
               </div>
 
@@ -6967,13 +7236,13 @@ export default function App() {
                 <button
                   onClick={() => setBgmEnabled((b) => !b)}
                   className={moduleBtn(bgmEnabled)}
-                  title="鑑賞モードBGMの再生/停止"
+                  title={t.showcasePanel.bgmToggleTitle}
                 >
                   {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                  {bgmEnabled ? '再生中' : 'BGM再生'}
+                  {bgmEnabled ? t.showcasePanel.bgmPlaying : t.showcasePanel.bgmPlayBtn}
                 </button>
                 <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <span className="text-[10px] text-[#9ca3af] shrink-0">音量</span>
+                  <span className="text-[10px] text-[#9ca3af] shrink-0">{t.showcasePanel.volume}</span>
                   <input
                     type="range"
                     min="0"
@@ -6993,9 +7262,9 @@ export default function App() {
                 <button
                   onClick={() => setBgmSource('builtin')}
                   className={moduleBtn(bgmSource === 'builtin')}
-                  title="内蔵の和楽器（お箏・尺八）風BGMを使用"
+                  title={t.showcasePanel.bgmBuiltinTitle}
                 >
-                  内蔵：箏・尺八
+                  {t.showcasePanel.bgmBuiltinBtn}
                 </button>
                 <button
                   onClick={() => {
@@ -7003,9 +7272,9 @@ export default function App() {
                     else bgmFileInputRef.current?.click();
                   }}
                   className={moduleBtn(bgmSource === 'custom' && Boolean(customBgm))}
-                  title={customBgm ? `読込済み: ${customBgm.name}` : '手持ちの音楽ファイルを選択'}
+                  title={customBgm ? t.showcasePanel.bgmCustomLoadedTitle(customBgm.name) : t.showcasePanel.bgmCustomEmptyTitle}
                 >
-                  <FileAudio size={12} /> 読込音源
+                  <FileAudio size={12} /> {t.showcasePanel.bgmCustomBtn}
                 </button>
               </div>
 
@@ -7013,15 +7282,15 @@ export default function App() {
                 <button
                   onClick={() => bgmFileInputRef.current?.click()}
                   className="flex-1 h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#13151a] hover:bg-[#1f2228] text-[#cfd4dc] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  title="MP3 / WAV / OGG / M4A などの音楽ファイルを読み込む"
+                  title={t.showcasePanel.bgmUploadTitle}
                 >
-                  <Upload size={11} /> 音楽データ読込 (MP3/WAV等)
+                  <Upload size={11} /> {t.showcasePanel.bgmUploadBtn}
                 </button>
                 {customBgm && (
                   <button
                     onClick={clearCustomBgm}
                     className="h-7 w-7 flex items-center justify-center rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] cursor-pointer shrink-0"
-                    title="読み込んだ音楽データを解除"
+                    title={t.showcasePanel.bgmClearTitle}
                   >
                     <X size={11} />
                   </button>
@@ -7037,7 +7306,7 @@ export default function App() {
 
               {customBgm && (
                 <div className="px-2 py-1 bg-[#13151a] border border-[#262932] rounded-[2px] flex items-center justify-between gap-2 text-[10px]">
-                  <span className="text-[#9ca3af] shrink-0">選択中</span>
+                  <span className="text-[#9ca3af] shrink-0">{t.showcasePanel.bgmTrackLabel}</span>
                   <span className="text-[#e5e7eb] font-mono truncate" title={customBgm.name}>
                     {customBgm.name}
                   </span>
@@ -7048,9 +7317,9 @@ export default function App() {
             {/* 3. キャラクター・馬の再生＆一括設定 */}
             <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">自律移動コントロール</span>
+                <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.showcasePanel.motionHeading}</span>
                 <span className="text-[10px] font-mono text-[#cfd4dc]">
-                  {motionPlaying ? '再生中' : '一時停止'}
+                  {motionPlaying ? t.showcasePanel.motionPlaying : t.showcasePanel.motionPaused}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -7059,13 +7328,13 @@ export default function App() {
                   className={moduleBtn(motionPlaying)}
                 >
                   {motionPlaying ? <Pause size={12} /> : <Play size={12} />}
-                  {motionPlaying ? '一時停止' : '再生'}
+                  {motionPlaying ? t.showcasePanel.pause : t.showcasePanel.play}
                 </button>
                 <button
                   onClick={() => setMotionResetTick((t) => t + 1)}
                   className={moduleBtn(false)}
                 >
-                  <RotateCw size={12} /> 定位置へ戻す
+                  <RotateCw size={12} /> {t.showcasePanel.resetPositions}
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[#24272f]">
@@ -7073,16 +7342,16 @@ export default function App() {
                   onClick={enablePatrolForUnsetActors}
                   disabled={actorObjects.length === 0}
                   className="h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#3a3629] bg-[#1e1c16] hover:bg-[#2b271d] text-[#e2c285] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
-                  title="未設定の人物・馬に自動で枠内巡回を設定します"
+                  title={t.showcasePanel.autoPatrolUnsetTitle}
                 >
-                  未設定に自動巡回
+                  {t.showcasePanel.autoPatrolUnset}
                 </button>
                 <button
                   onClick={stopAllActorsMotion}
                   disabled={actorObjects.length === 0}
                   className="h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#3b2626] bg-[#1b1414] hover:bg-[#2d1c1c] text-[#c78d8d] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
                 >
-                  全員を静止設定
+                  {t.showcasePanel.stopAllActors}
                 </button>
               </div>
             </div>
@@ -7091,13 +7360,13 @@ export default function App() {
             <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">
-                  人物・馬の個別設定 ({actorObjects.length}体)
+                  {t.showcasePanel.actorSettingsHeading(actorObjects.length)}
                 </span>
               </div>
 
               {actorObjects.length === 0 ? (
                 <div className="py-5 text-center text-[11px] text-[#7c8390] border border-dashed border-[#2c303a] rounded-[2px]">
-                  「設計・配置」から武士・大名・お姫様・忍者・馬を配置するとここで動きを設定できます。
+                  {t.showcasePanel.actorEmptyHint}
                 </div>
               ) : (
                 <>
@@ -7105,7 +7374,12 @@ export default function App() {
                     {actorObjects.map((act, idx) => {
                       const active = selectedActor?.id === act.id;
                       const kind = act.motion?.kind ?? 'none';
-                      const kindLabel = kind === 'patrol' ? '枠内巡回' : kind === 'route' ? 'ルート' : '静止';
+                      const kindLabel =
+                        kind === 'patrol'
+                          ? t.showcasePanel.kindPatrol
+                          : kind === 'route'
+                            ? t.showcasePanel.kindRoute
+                            : t.showcasePanel.kindIdle;
                       return (
                         <button
                           key={act.id}
@@ -7120,7 +7394,7 @@ export default function App() {
                           }`}
                         >
                           <span className="truncate font-medium">
-                            #{idx + 1} {ITEM_NAMES[act.type]}
+                            #{idx + 1} {itemNames[act.type]}
                           </span>
                           <span
                             className={`text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] ${
@@ -7143,10 +7417,10 @@ export default function App() {
                       <div className="pt-2 border-t border-[#24272f] flex flex-col gap-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-semibold text-[#eef0f3]">
-                            {ITEM_NAMES[selectedActor.type]} の動き
+                            {t.showcasePanel.actorMotionTitle(itemNames[selectedActor.type])}
                           </span>
                           <span className="text-[10px] font-mono text-[#8e95a2]">
-                            定位置 ({selectedActor.position[0].toFixed(1)}, {selectedActor.position[2].toFixed(1)})
+                            {t.showcasePanel.homePos(selectedActor.position[0].toFixed(1), selectedActor.position[2].toFixed(1))}
                           </span>
                         </div>
 
@@ -7155,25 +7429,25 @@ export default function App() {
                             onClick={() => setActorMotionKind(selectedActor.id, 'none')}
                             className={moduleBtn(motion.kind === 'none')}
                           >
-                            <Square size={11} /> 静止
+                            <Square size={11} /> {t.showcasePanel.btnIdle}
                           </button>
                           <button
                             onClick={() => setActorMotionKind(selectedActor.id, 'patrol')}
                             className={moduleBtn(motion.kind === 'patrol')}
                           >
-                            <Scan size={11} /> 枠内巡回
+                            <Scan size={11} /> {t.showcasePanel.btnPatrol}
                           </button>
                           <button
                             onClick={() => setActorMotionKind(selectedActor.id, 'route')}
                             className={moduleBtn(motion.kind === 'route')}
                           >
-                            <Route size={11} /> ルート
+                            <Route size={11} /> {t.showcasePanel.btnRoute}
                           </button>
                         </div>
 
                         {motion.kind !== 'none' && (
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">移動速度</span>
+                            <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.moveSpeed}</span>
                             <input
                               type="range"
                               min="0.4"
@@ -7197,7 +7471,7 @@ export default function App() {
                         {motion.kind === 'patrol' && (
                           <div className="flex flex-col gap-2 bg-[#13151a] border border-[#262932] rounded-[2px] p-2">
                             <div className="flex items-center gap-2">
-                              <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">横幅枠</span>
+                              <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.zoneWidth}</span>
                               <input
                                 type="range"
                                 min="1.5"
@@ -7217,7 +7491,7 @@ export default function App() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">奥行枠</span>
+                              <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.zoneDepth}</span>
                               <input
                                 type="range"
                                 min="1.5"
@@ -7237,7 +7511,7 @@ export default function App() {
                               </span>
                             </div>
                             <p className="text-[10px] text-[#7c8390] leading-relaxed">
-                              茶色の枠内を障害物を避けながら巡回し、橋や石畳の段差には自動で登ります。
+                              {t.showcasePanel.patrolHint}
                             </p>
                           </div>
                         )}
@@ -7254,7 +7528,7 @@ export default function App() {
                                 }
                                 className={moduleBtn(motion.routeMode === 'pingpong')}
                               >
-                                往復 (A↔B↔C)
+                                {t.showcasePanel.routePingPong}
                               </button>
                               <button
                                 onClick={() =>
@@ -7265,7 +7539,7 @@ export default function App() {
                                 }
                                 className={moduleBtn(motion.routeMode === 'loop')}
                               >
-                                周回 (A→B→C→A)
+                                {t.showcasePanel.routeLoop}
                               </button>
                             </div>
 
@@ -7282,7 +7556,7 @@ export default function App() {
                               }`}
                             >
                               <Crosshair size={12} />
-                              {isPicking ? '地点クリック受付中（再クリックで終了）' : '盤面クリックで地点(A→B→C)を追加'}
+                              {isPicking ? t.showcasePanel.routePicking : t.showcasePanel.routePickStart}
                             </button>
 
                             <div className="flex flex-col gap-1 max-h-28 overflow-y-auto dark-scrollbar">
@@ -7302,7 +7576,7 @@ export default function App() {
                                       }))
                                     }
                                     className="text-[#8e95a2] hover:text-[#fca5a5] cursor-pointer"
-                                    title="この地点を削除"
+                                    title={t.showcasePanel.deleteWaypointTitle}
                                   >
                                     <X size={11} />
                                   </button>
@@ -7310,7 +7584,7 @@ export default function App() {
                               ))}
                               {motion.waypoints.length < 2 && (
                                 <div className="text-[10px] text-[#a5abb6]">
-                                  経由地を2点以上設定するとルート移動を開始します。
+                                  {t.showcasePanel.routeNeedTwo}
                                 </div>
                               )}
                             </div>
@@ -7326,7 +7600,7 @@ export default function App() {
                                 disabled={motion.waypoints.length === 0}
                                 className="h-6 text-[10px] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] border border-[#2e323b] rounded-[2px] disabled:opacity-35 cursor-pointer"
                               >
-                                末尾を1つ戻す
+                                {t.showcasePanel.undoWaypoint}
                               </button>
                               <button
                                 onClick={() =>
@@ -7342,7 +7616,7 @@ export default function App() {
                                 }
                                 className="h-6 text-[10px] bg-[#241717] hover:bg-[#382020] text-[#e5a8a8] border border-[#4a2b2b] rounded-[2px] cursor-pointer"
                               >
-                                地点リセット
+                                {t.showcasePanel.resetWaypoints}
                               </button>
                             </div>
                           </div>
@@ -7377,16 +7651,16 @@ export default function App() {
                 />
                 <span>
                   {confirmDialog === 'allClear'
-                    ? 'ALL CLEAR // 確認'
+                    ? t.dialog.allClearBadge
                     : confirmDialog === 'newProject'
-                      ? 'NEW PROJECT // 確認'
-                      : 'DEFAULT PRESET // 確認'}
+                      ? t.dialog.newProjectBadge
+                      : t.dialog.loadDefaultBadge}
                 </span>
               </div>
               <button
                 onClick={() => setConfirmDialog(null)}
                 className="text-[#8b929e] hover:text-[#e6e8ec] cursor-pointer"
-                title="閉じる (Esc)"
+                title={t.dialog.closeTitle}
               >
                 <X size={14} />
               </button>
@@ -7395,17 +7669,17 @@ export default function App() {
             <div className="p-4 space-y-2.5">
               <p className="text-[13px] font-bold text-[#f3f4f6]">
                 {confirmDialog === 'allClear'
-                  ? '全部消去しますか？'
+                  ? t.dialog.allClearTitle
                   : confirmDialog === 'newProject'
-                    ? '新規プロジェクトを開始しますか？'
-                    : 'デフォルト庭園を読み込みますか？'}
+                    ? t.dialog.newProjectTitle
+                    : t.dialog.loadDefaultTitle}
               </p>
               <p className="text-[11px] leading-relaxed text-[#9ca3af]">
                 {confirmDialog === 'allClear'
-                  ? `現在配置中のオブジェクト（${objects.length}件）と地面ペイント（${groundTileCount}マス）をすべて消去します。実行後も Ctrl+Z で元に戻せます。`
+                  ? t.dialog.allClearBody(objects.length, groundTileCount)
                   : confirmDialog === 'newProject'
-                    ? `現在の配置（${objects.length}件）と地面ペイント（${groundTileCount}マス）をクリアし、何もない状態から新しく作成します。必要な場合は事前に「デフォルト保存」または「書出」を行ってください。`
-                    : `現在の作業内容（${objects.length}件）を、登録済みのデフォルト庭園へ置き換えます。`}
+                    ? t.dialog.newProjectBody(objects.length, groundTileCount)
+                    : t.dialog.loadDefaultBody(objects.length)}
               </p>
             </div>
 
@@ -7414,14 +7688,14 @@ export default function App() {
                 onClick={() => setConfirmDialog(null)}
                 className="px-3 h-7 text-[11px] font-medium rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] cursor-pointer"
               >
-                キャンセル
+                {t.dialog.cancel}
               </button>
               {confirmDialog === 'allClear' && (
                 <button
                   onClick={executeAllClear}
                   className="px-3 h-7 text-[11px] font-semibold rounded-[2px] border border-[#6b3030] bg-[#3a1c1c] hover:bg-[#4d2424] text-[#f5c2c2] cursor-pointer"
                 >
-                  全部消去する
+                  {t.dialog.confirmAllClear}
                 </button>
               )}
               {confirmDialog === 'newProject' && (
@@ -7429,7 +7703,7 @@ export default function App() {
                   onClick={executeNewProject}
                   className="px-3 h-7 text-[11px] font-semibold rounded-[2px] border border-[#6b3030] bg-[#3a1c1c] hover:bg-[#4d2424] text-[#f5c2c2] cursor-pointer"
                 >
-                  何もない状態で開始
+                  {t.dialog.confirmNewProject}
                 </button>
               )}
               {confirmDialog === 'loadDefault' && (
@@ -7437,7 +7711,7 @@ export default function App() {
                   onClick={executeLoadDefault}
                   className="px-3 h-7 text-[11px] font-semibold rounded-[2px] border border-[#7c4a12] bg-[#d97706] hover:bg-[#b45309] text-[#111215] cursor-pointer"
                 >
-                  読み込む
+                  {t.dialog.confirmLoadDefault}
                 </button>
               )}
             </div>
