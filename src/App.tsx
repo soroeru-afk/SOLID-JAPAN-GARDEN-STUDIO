@@ -13,7 +13,7 @@ import {
   AppWindow, X, Minus, Plus, GripHorizontal, Shield,
   Lock, Unlock, Scan, ArrowUpDown,
   Play, Pause, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
-  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle
+  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive
 } from 'lucide-react';
 import {
   getGardenMaterials,
@@ -54,7 +54,9 @@ type ObjType =
   | 'samuraiChonmage'
   | 'daimyo'
   | 'princess'
-  | 'horse';
+  | 'ninja'
+  | 'horse'
+  | 'kago';
 
 type ViewMode = 'top' | '3d' | 'street';
 type StudioMode = 'edit' | 'showcase';
@@ -133,7 +135,9 @@ const ITEM_NAMES: Record<ObjType, string> = {
   samuraiChonmage: '丁髷武士',
   daimyo: '大名',
   princess: 'お姫様',
+  ninja: '忍者',
   horse: '馬',
+  kago: '駕籠',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -159,6 +163,7 @@ const ACTOR_TYPES = new Set<ObjType>([
   'samuraiChonmage',
   'daimyo',
   'princess',
+  'ninja',
   'horse',
 ]);
 
@@ -181,7 +186,9 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'samuraiChonmage',
   'daimyo',
   'princess',
+  'ninja',
   'horse',
+  'kago',
   'lantern',
   'stone',
   'faceStone',
@@ -190,6 +197,8 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'coneTree',
   'bambooGrove',
 ]);
+
+const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja']);
 
 const EMPTY_ID_SET = new Set<string>();
 const _camGoalPos = new THREE.Vector3();
@@ -271,6 +280,8 @@ function getObstacleRadius(type: ObjType, scale: number): number {
       return 0.85 * scale;
     case 'bambooFence':
       return 1.3 * scale;
+    case 'kago':
+      return 0.95 * scale;
     default:
       return 0;
   }
@@ -646,7 +657,7 @@ function SceneBridge({
   cameraRef,
 }: {
   sceneObjectsGroupRef: React.RefObject<THREE.Group | null>;
-  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>) => number>;
+  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>;
   cameraRef: React.MutableRefObject<THREE.Camera | null>;
 }) {
   const { camera } = useThree();
@@ -659,7 +670,7 @@ function SceneBridge({
   }, [camera, cameraRef]);
 
   useEffect(() => {
-    detectHeightRef.current = (x: number, z: number, excludeIds: Set<string>) => {
+    detectHeightRef.current = (x: number, z: number, excludeIds: Set<string>, preferRoof = false) => {
       const root = sceneObjectsGroupRef.current;
       if (!root) return 0;
 
@@ -700,8 +711,9 @@ function SceneBridge({
 
       const topHit = validHits[0];
 
-      // 東屋・武家屋敷の屋根が上にある場合、下の縁側・床板(0.02〜1.75m)を優先して乗せる
-      if ((topHit.type === 'azumaya' || topHit.type === 'bukeYashiki') && topHit.y > 1.75) {
+      // 東屋・武家屋敷の屋根が上にある場合、通常は下の縁側・床板(0.02〜1.75m)を優先して乗せる
+      // 忍者など屋根上登攀が可能な種別(preferRoof=true)は最上部の屋根を優先する
+      if (!preferRoof && (topHit.type === 'azumaya' || topHit.type === 'bukeYashiki') && topHit.y > 1.75) {
         const deckHit = validHits.find((h) => h.y >= 0.02 && h.y <= 1.75);
         if (deckHit) {
           return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
@@ -1097,6 +1109,22 @@ function PlacementGhost({
             <mesh geometry={geos.horse.coat} material={ghostMat} />
             <mesh geometry={geos.horse.maneTail} material={wireMat} />
             <mesh geometry={geos.horse.saddleCloth} material={wireMat} />
+          </>
+        );
+      case 'ninja':
+        return (
+          <>
+            <mesh geometry={geos.ninja.suit} material={ghostMat} />
+            <mesh geometry={geos.ninja.hoodMask} material={ghostMat} />
+            <mesh geometry={geos.ninja.ninjato} material={wireMat} />
+          </>
+        );
+      case 'kago':
+        return (
+          <>
+            <mesh geometry={geos.kago.lacquerBody} material={ghostMat} />
+            <mesh geometry={geos.kago.bambooBlind} material={wireMat} />
+            <mesh geometry={geos.kago.goldTrim} material={wireMat} />
           </>
         );
     }
@@ -1839,11 +1867,73 @@ function Horse({ position, rotation, scale, isDragging, isSelected, onPointerDow
   );
 }
 
+// 23. 忍者
+function Ninja({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().ninja, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.suit} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.hoodMask} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.armorBelt} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.ninjato} material={mats.lacquerBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.92, 0.02]}>
+          <boxGeometry args={[0.88, 1.86, 0.88]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 24. 駕籠（殿様用大名駕籠）
+function Kago({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().kago, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.skids} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.lacquerBody} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.bambooBlind} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.crimsonTrim} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.goldTrim} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.83, 0]}>
+          <boxGeometry args={[1.14, 1.68, 3.5]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   samuraiHat: 1.93,
   samuraiChonmage: 1.85,
   daimyo: 1.97,
   princess: 1.77,
+  ninja: 1.82,
   horse: 1.97,
 };
 
@@ -2109,17 +2199,26 @@ function pickPatrolTarget(
   motion: ObjectMotionConfig,
   objects: GardenObject[],
   fallbackX: number,
-  fallbackZ: number
+  fallbackZ: number,
+  detectHeight?: (x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number,
+  actorIdSet?: Set<string>
 ): [number, number] {
   const minX = Math.max(-18.8, obj.position[0] - motion.zoneHalfW);
   const maxX = Math.min(18.8, obj.position[0] + motion.zoneHalfW);
   const minZ = Math.max(-18.8, obj.position[2] - motion.zoneHalfD);
   const maxZ = Math.min(18.8, obj.position[2] + motion.zoneHalfD);
+  const onHighRoof = ROOF_CLIMB_TYPES.has(obj.type) && obj.position[1] >= 1.5;
 
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < (onHighRoof ? 24 : 14); i++) {
     const cx = minX + Math.random() * Math.max(0.4, maxX - minX);
     const cz = minZ + Math.random() * Math.max(0.4, maxZ - minZ);
     const dist = Math.hypot(cx - fallbackX, cz - fallbackZ);
+    if (onHighRoof && detectHeight && actorIdSet) {
+      if (dist > 0.5 && detectHeight(cx, cz, actorIdSet, true) >= 1.5) {
+        return [cx, cz];
+      }
+      continue;
+    }
     if (dist > 0.8 && isPointClearOfObstacles(cx, cz, objects, obj.id)) {
       return [cx, cz];
     }
@@ -2143,7 +2242,7 @@ function ShowcaseSimulationController({
   objects: GardenObject[];
   actorGroupRefs: React.MutableRefObject<Map<string, THREE.Group>>;
   actorBodyRefs: React.MutableRefObject<Map<string, THREE.Group>>;
-  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>) => number>;
+  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>;
   actorIdSet: Set<string>;
 }) {
   const runtimeRef = useRef<Map<string, ActorRuntimeState>>(new Map());
@@ -2173,7 +2272,15 @@ function ShowcaseSimulationController({
           motion && motion.kind === 'route' && motion.waypoints.length >= 2
             ? motion.waypoints[1]
             : motion && motion.kind === 'patrol'
-              ? pickPatrolTarget(obj, motion, objects, obj.position[0], obj.position[2])
+              ? pickPatrolTarget(
+                  obj,
+                  motion,
+                  objects,
+                  obj.position[0],
+                  obj.position[2],
+                  detectHeightRef.current,
+                  actorIdSet
+                )
               : [obj.position[0], obj.position[2]];
 
         rtMap.set(obj.id, {
@@ -2282,7 +2389,15 @@ function ShowcaseSimulationController({
           const dz = rt.targetZ - rt.z;
           const dist = Math.hypot(dx, dz);
           if (dist < 0.18) {
-            const [nx, nz] = pickPatrolTarget(obj, motion, objects, rt.x, rt.z);
+            const [nx, nz] = pickPatrolTarget(
+              obj,
+              motion,
+              objects,
+              rt.x,
+              rt.z,
+              detectHeightRef.current,
+              actorIdSet
+            );
             rt.targetX = nx;
             rt.targetZ = nz;
             rt.waitTimer = 0.55 + Math.random() * 1.35;
@@ -2300,14 +2415,15 @@ function ShowcaseSimulationController({
 
       rt.moving = isMovingNow;
 
-      // 歩行中の段差・太鼓橋・石畳への自動高さ追従
+      // 歩行中の段差・太鼓橋・石畳・屋根への自動高さ追従
+      const preferRoof = ROOF_CLIMB_TYPES.has(obj.type);
       rt.heightTimer -= dt;
       if (rt.heightTimer <= 0) {
         rt.heightTimer = 0.055;
-        const groundY = detectHeightRef.current(rt.x, rt.z, actorIdSet);
+        const groundY = detectHeightRef.current(rt.x, rt.z, actorIdSet, preferRoof);
         rt.y = THREE.MathUtils.damp(rt.y, groundY, 18, 0.055);
       } else {
-        const groundY = detectHeightRef.current(rt.x, rt.z, actorIdSet);
+        const groundY = detectHeightRef.current(rt.x, rt.z, actorIdSet, preferRoof);
         rt.y = THREE.MathUtils.damp(rt.y, groundY, 12, dt);
       }
 
@@ -2342,10 +2458,11 @@ function MotionOverlay3D({
   actorIdSet,
 }: {
   actor: GardenObject | null;
-  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>) => number>;
+  detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>;
   actorIdSet: Set<string>;
 }) {
   const motion = actor?.motion;
+  const preferRoof = Boolean(actor && ROOF_CLIMB_TYPES.has(actor.type));
 
   const routeBeams = useMemo(() => {
     if (!actor || !motion || motion.kind !== 'route' || motion.waypoints.length < 2) return [];
@@ -2366,8 +2483,8 @@ function MotionOverlay3D({
       pairs.push([wps[wps.length - 1], wps[0]]);
     }
     for (const [p1, p2] of pairs) {
-      const y1 = detectHeightRef.current(p1[0], p1[1], actorIdSet) + 0.14;
-      const y2 = detectHeightRef.current(p2[0], p2[1], actorIdSet) + 0.14;
+      const y1 = detectHeightRef.current(p1[0], p1[1], actorIdSet, preferRoof) + 0.14;
+      const y2 = detectHeightRef.current(p2[0], p2[1], actorIdSet, preferRoof) + 0.14;
       const dx = p2[0] - p1[0];
       const dy = y2 - y1;
       const dz = p2[1] - p1[1];
@@ -2437,7 +2554,7 @@ function MotionOverlay3D({
         </group>
       ))}
       {motion.waypoints.map(([wx, wz], idx) => {
-        const wy = detectHeightRef.current(wx, wz, actorIdSet);
+        const wy = detectHeightRef.current(wx, wz, actorIdSet, preferRoof);
         const isFirst = idx === 0;
         const isLast = idx === motion.waypoints.length - 1;
         const markerColor = isFirst ? '#22c55e' : isLast ? '#ef4444' : '#f59e0b';
@@ -2855,7 +2972,7 @@ export default function App() {
   const actorGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
   const actorBodyRefs = useRef<Map<string, THREE.Group>>(new Map());
   const cameraRef = useRef<THREE.Camera | null>(null);
-  const detectHeightRef = useRef<(x: number, z: number, excludeIds: Set<string>) => number>(() => 0);
+  const detectHeightRef = useRef<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>(() => 0);
   const paletteDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const gestureSnapshotRef = useRef<SceneSnapshot | null>(null);
   const pointerDownScreenRef = useRef<{ x: number; y: number } | null>(null);
@@ -2958,7 +3075,9 @@ export default function App() {
   // オブジェクト選択時はその種類グループを自動展開
   useEffect(() => {
     if (!selectedObj) return;
-    setCollapsedGroups((prev) => (prev[selectedObj.type] ? { ...prev, [selectedObj.type]: false } : prev));
+    setCollapsedGroups((prev) =>
+      (prev[selectedObj.type] ?? true) ? { ...prev, [selectedObj.type]: false } : prev
+    );
   }, [selectedObj]);
 
   useEffect(() => {
@@ -3686,7 +3805,12 @@ export default function App() {
     if (movableSet.size === 0) return;
     const nextObjects = objects.map((o) => {
       if (!movableSet.has(o.id)) return o;
-      const surfaceY = detectHeightRef.current(o.position[0], o.position[2], movableSet);
+      const surfaceY = detectHeightRef.current(
+        o.position[0],
+        o.position[2],
+        movableSet,
+        ROOF_CLIMB_TYPES.has(o.type)
+      );
       return { ...o, position: [o.position[0], surfaceY, o.position[2]] as [number, number, number] };
     });
     dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
@@ -3735,7 +3859,7 @@ export default function App() {
       const baseScale = type === 'hill' ? 1.5 : type === 'river' ? 1.2 : 1.0;
       const detectedY =
         autoHeightSnap && AUTO_CLIMB_TYPES.has(type)
-          ? detectHeightRef.current(snappedX, snappedZ, EMPTY_ID_SET)
+          ? detectHeightRef.current(snappedX, snappedZ, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(type))
           : 0;
 
       const newObj: GardenObject = {
@@ -4596,7 +4720,7 @@ export default function App() {
                       setSnapCornerPoint(null);
                       const nextY =
                         autoHeightSnap && AUTO_CLIMB_TYPES.has(draggedObj.type)
-                          ? detectHeightRef.current(nx, nz, new Set([targetId]))
+                          ? detectHeightRef.current(nx, nz, new Set([targetId]), ROOF_CLIMB_TYPES.has(draggedObj.type))
                           : draggedObj.position[1];
                       dispatchHistory({
                         type: 'TRANSIENT',
@@ -4654,7 +4778,7 @@ export default function App() {
                   const hz = Math.max(-19.5, Math.min(19.5, nz));
                   const hy =
                     autoHeightSnap && AUTO_CLIMB_TYPES.has(placingType)
-                      ? detectHeightRef.current(hx, hz, EMPTY_ID_SET)
+                      ? detectHeightRef.current(hx, hz, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(placingType))
                       : 0;
                   setHoverPoint([hx, hy, hz]);
                 }
@@ -4795,9 +4919,47 @@ export default function App() {
 
             <group
               ref={sceneObjectsGroupRef}
+              onPointerMove={(e) => {
+                if (studioMode !== 'edit' || !placingType || !ROOF_CLIMB_TYPES.has(placingType)) return;
+                let cur: THREE.Object3D | null = e.object;
+                let hitType: ObjType | undefined;
+                while (cur && cur !== sceneObjectsGroupRef.current) {
+                  if (cur.userData && typeof cur.userData.gardenType === 'string') {
+                    hitType = cur.userData.gardenType as ObjType;
+                    break;
+                  }
+                  cur = cur.parent;
+                }
+                if (!hitType || !SUPPORT_SURFACE_TYPES.has(hitType)) return;
+                e.stopPropagation();
+                const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
+                const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
+                const hx = Math.max(-19.5, Math.min(19.5, nx));
+                const hz = Math.max(-19.5, Math.min(19.5, nz));
+                const hy = autoHeightSnap
+                  ? detectHeightRef.current(hx, hz, EMPTY_ID_SET, true)
+                  : 0;
+                setHoverPoint([hx, hy, hz]);
+              }}
               onPointerDown={(e) => {
                 if (studioMode === 'showcase' && pickingRouteActorId && e.button === 0) {
                   pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                  return;
+                }
+                if (studioMode === 'edit' && placingType && ROOF_CLIMB_TYPES.has(placingType) && e.button === 0) {
+                  let cur: THREE.Object3D | null = e.object;
+                  let hitType: ObjType | undefined;
+                  while (cur && cur !== sceneObjectsGroupRef.current) {
+                    if (cur.userData && typeof cur.userData.gardenType === 'string') {
+                      hitType = cur.userData.gardenType as ObjType;
+                      break;
+                    }
+                    cur = cur.parent;
+                  }
+                  if (hitType && SUPPORT_SURFACE_TYPES.has(hitType)) {
+                    e.stopPropagation();
+                    pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                  }
                 }
               }}
               onPointerUp={(e) => {
@@ -4809,6 +4971,37 @@ export default function App() {
                     addActorWaypoint(pickingRouteActorId, e.point.x, e.point.z);
                   }
                   pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (
+                  studioMode === 'edit' &&
+                  placingType &&
+                  ROOF_CLIMB_TYPES.has(placingType) &&
+                  e.button === 0 &&
+                  pointerDownScreenRef.current
+                ) {
+                  let cur: THREE.Object3D | null = e.object;
+                  let hitType: ObjType | undefined;
+                  while (cur && cur !== sceneObjectsGroupRef.current) {
+                    if (cur.userData && typeof cur.userData.gardenType === 'string') {
+                      hitType = cur.userData.gardenType as ObjType;
+                      break;
+                    }
+                    cur = cur.parent;
+                  }
+                  if (hitType && SUPPORT_SURFACE_TYPES.has(hitType)) {
+                    const dx = e.clientX - pointerDownScreenRef.current.x;
+                    const dy = e.clientY - pointerDownScreenRef.current.y;
+                    if (Math.hypot(dx, dy) < 6) {
+                      e.stopPropagation();
+                      placeObjectAt(placingType, e.point.x, e.point.z);
+                      if (!continuousMode && !e.shiftKey) {
+                        setPlacingType(null);
+                        setHoverPoint(null);
+                      }
+                    }
+                    pointerDownScreenRef.current = null;
+                  }
                 }
               }}
             >
@@ -4910,7 +5103,9 @@ export default function App() {
                   case 'samuraiChonmage': rendered = <SamuraiChonmage {...props} />; break;
                   case 'daimyo': rendered = <Daimyo {...props} />; break;
                   case 'princess': rendered = <Princess {...props} />; break;
+                  case 'ninja': rendered = <Ninja {...props} />; break;
                   case 'horse': rendered = <Horse {...props} />; break;
+                  case 'kago': rendered = <Kago {...props} />; break;
                   default: rendered = null;
                 }
 
@@ -5212,8 +5407,20 @@ export default function App() {
                       <button onClick={() => togglePlaceType('princess')} className={moduleBtn(placingType === 'princess')}>
                         <Flower2 size={12} /> お姫様
                       </button>
+                      <button onClick={() => togglePlaceType('ninja')} className={moduleBtn(placingType === 'ninja')}>
+                        <EyeOff size={12} /> 忍者
+                      </button>
                       <button onClick={() => togglePlaceType('horse')} className={moduleBtn(placingType === 'horse')}>
                         <Shield size={12} /> 馬
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">小物・道具</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button onClick={() => togglePlaceType('kago')} className={moduleBtn(placingType === 'kago')}>
+                        <Archive size={12} /> 駕籠
                       </button>
                     </div>
                   </div>
@@ -5911,19 +6118,19 @@ export default function App() {
                       {activeTab === 'all' && groupedTypes.length > 1 && (
                         <div className="flex items-center gap-1">
                           <button
-                            onClick={() => setCollapsedGroups({})}
+                            onClick={() => {
+                              const next: Partial<Record<ObjType, boolean>> = {};
+                              (Object.keys(ITEM_NAMES) as ObjType[]).forEach((t) => {
+                                next[t] = false;
+                              });
+                              setCollapsedGroups(next);
+                            }}
                             className="px-1.5 py-0.5 text-[10px] bg-[#1a1c21] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2b2e37] rounded-[2px] cursor-pointer"
                           >
                             全開
                           </button>
                           <button
-                            onClick={() => {
-                              const next: Partial<Record<ObjType, boolean>> = {};
-                              groupedTypes.forEach(([t]) => {
-                                next[t] = true;
-                              });
-                              setCollapsedGroups(next);
-                            }}
+                            onClick={() => setCollapsedGroups({})}
                             className="px-1.5 py-0.5 text-[10px] bg-[#1a1c21] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2b2e37] rounded-[2px] cursor-pointer"
                           >
                             全閉
@@ -5964,7 +6171,7 @@ export default function App() {
                       {groupedTypes
                         .filter(([type]) => activeTab === 'all' || activeTab === type)
                         .map(([type, list]) => {
-                          const isCollapsed = activeTab === 'all' && Boolean(collapsedGroups[type]);
+                          const isCollapsed = activeTab === 'all' && (collapsedGroups[type] ?? true);
                           const allGroupLocked = list.every((o) => o.locked);
 
                           return (
@@ -5976,7 +6183,10 @@ export default function App() {
                               <div
                                 onClick={() => {
                                   if (activeTab !== 'all') return;
-                                  setCollapsedGroups((prev) => ({ ...prev, [type]: !prev[type] }));
+                                  setCollapsedGroups((prev) => ({
+                                    ...prev,
+                                    [type]: !(prev[type] ?? true),
+                                  }));
                                 }}
                                 className={`w-full px-2.5 py-1.5 bg-[#1b1d23] flex items-center justify-between text-left border-b ${
                                   isCollapsed ? 'border-transparent' : 'border-[#262932]'
@@ -6887,7 +7097,7 @@ export default function App() {
 
               {actorObjects.length === 0 ? (
                 <div className="py-5 text-center text-[11px] text-[#7c8390] border border-dashed border-[#2c303a] rounded-[2px]">
-                  「設計・配置」から武士・大名・お姫様・馬を配置するとここで動きを設定できます。
+                  「設計・配置」から武士・大名・お姫様・忍者・馬を配置するとここで動きを設定できます。
                 </div>
               ) : (
                 <>

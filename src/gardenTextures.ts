@@ -1010,6 +1010,9 @@ export interface GardenMaterialLibrary {
   clothCrimson: THREE.MeshStandardMaterial;
   clothIvory: THREE.MeshStandardMaterial;
   clothGoldBrocade: THREE.MeshStandardMaterial;
+  clothShinobi: THREE.MeshStandardMaterial;
+  lacquerBlack: THREE.MeshPhysicalMaterial;
+  ironDark: THREE.MeshStandardMaterial;
   skin: THREE.MeshStandardMaterial;
   hairBlack: THREE.MeshStandardMaterial;
   horseCoat: THREE.MeshStandardMaterial;
@@ -1330,6 +1333,33 @@ export function getGardenMaterials(): GardenMaterialLibrary {
     baseHex: '#6c3b23',
     secondaryHex: '#844b2f',
     accentHex: '#4b2715',
+  });
+
+  const clothShinobiTex = createPixelTextureSet({
+    seed: 719,
+    size: 16,
+    kind: 'edoCloth',
+    baseHex: '#1f2430',
+    secondaryHex: '#2c3344',
+    accentHex: '#12151d',
+  });
+
+  const lacquerBlackTex = createPixelTextureSet({
+    seed: 720,
+    size: 32,
+    kind: 'lacquer',
+    baseHex: '#1a1c21',
+    secondaryHex: '#2d313a',
+    accentHex: '#0d0e12',
+  });
+
+  const ironDarkTex = createPixelTextureSet({
+    seed: 721,
+    size: 16,
+    kind: 'brass',
+    baseHex: '#484f5c',
+    secondaryHex: '#6a7486',
+    accentHex: '#262a33',
   });
 
   cachedLibrary = {
@@ -1662,6 +1692,35 @@ export function getGardenMaterials(): GardenMaterialLibrary {
       roughnessMap: clothGoldTex.roughnessMap,
       roughness: 0.68,
       metalness: 0.25,
+      vertexColors: true,
+    }),
+    clothShinobi: new THREE.MeshStandardMaterial({
+      map: clothShinobiTex.map,
+      bumpMap: clothShinobiTex.bumpMap,
+      bumpScale: 0.02,
+      roughnessMap: clothShinobiTex.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.03,
+      vertexColors: true,
+    }),
+    lacquerBlack: new THREE.MeshPhysicalMaterial({
+      map: lacquerBlackTex.map,
+      bumpMap: lacquerBlackTex.bumpMap,
+      bumpScale: 0.012,
+      roughnessMap: lacquerBlackTex.roughnessMap,
+      roughness: 0.36,
+      metalness: 0.06,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.2,
+      vertexColors: true,
+    }),
+    ironDark: new THREE.MeshStandardMaterial({
+      map: ironDarkTex.map,
+      bumpMap: ironDarkTex.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: ironDarkTex.roughnessMap,
+      roughness: 0.42,
+      metalness: 0.78,
       vertexColors: true,
     }),
     skin: new THREE.MeshStandardMaterial({

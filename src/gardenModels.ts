@@ -838,6 +838,21 @@ export interface GardenGeometries {
     saddleWood: THREE.BufferGeometry;
     tackGold: THREE.BufferGeometry;
   };
+  ninja: {
+    sandals: THREE.BufferGeometry;
+    suit: THREE.BufferGeometry;
+    hoodMask: THREE.BufferGeometry;
+    armorBelt: THREE.BufferGeometry;
+    skin: THREE.BufferGeometry;
+    ninjato: THREE.BufferGeometry;
+  };
+  kago: {
+    skids: THREE.BufferGeometry;
+    lacquerBody: THREE.BufferGeometry;
+    bambooBlind: THREE.BufferGeometry;
+    crimsonTrim: THREE.BufferGeometry;
+    goldTrim: THREE.BufferGeometry;
+  };
 }
 
 let cachedGeos: GardenGeometries | null = null;
@@ -2179,6 +2194,164 @@ export function getGardenGeometries(): GardenGeometries {
         saddleCloth: buildMergedBlocks(saddleClothBlocks, 1.4),
         saddleWood: buildMergedBlocks(saddleWoodBlocks, 1.5),
         tackGold: buildMergedBlocks(tackGoldBlocks, 1.6),
+      };
+    })(),
+
+    ninja: (() => {
+      // === 23. 忍者 (約1.73m・+Z向き・忍び装束・頭巾覆面・背中忍者刀) ===
+      const sandalsBlocks: BlockSpec[] = [
+        // 足袋草鞋
+        { pos: [-0.14, 0.025, 0.04], size: [0.13, 0.05, 0.24], shade: 0.95, uvSeed: 1701 },
+        { pos: [0.14, 0.025, 0.04], size: [0.13, 0.05, 0.24], shade: 0.95, uvSeed: 1702 },
+        // 脚絆（脛の巻き布）
+        { pos: [-0.14, 0.21, 0], size: [0.14, 0.32, 0.15], shade: 0.97, uvSeed: 1703 },
+        { pos: [0.14, 0.21, 0], size: [0.14, 0.32, 0.15], shade: 0.97, uvSeed: 1704 },
+      ];
+      const suitBlocks: BlockSpec[] = [
+        // 細身の忍び袴・股引
+        { pos: [-0.14, 0.62, 0], size: [0.22, 0.56, 0.24], shade: 0.96, uvSeed: 1710 },
+        { pos: [0.14, 0.62, 0], size: [0.22, 0.56, 0.24], shade: 0.98, uvSeed: 1711 },
+        { pos: [0, 0.82, 0], size: [0.46, 0.26, 0.25], shade: 1.0, uvSeed: 1712 },
+        // 忍び装束（胴体）
+        { pos: [0, 1.15, 0.01], size: [0.44, 0.48, 0.24], shade: 0.99, uvSeed: 1713 },
+        // 袖・腕（構え気味）
+        { pos: [-0.29, 1.15, 0.03], size: [0.14, 0.42, 0.16], rot: [0.08, 0, -0.06], shade: 0.97, uvSeed: 1714 },
+        { pos: [0.29, 1.15, 0.03], size: [0.14, 0.42, 0.16], rot: [0.08, 0, 0.06], shade: 0.97, uvSeed: 1715 },
+        // 首周りの頭巾垂れ
+        { pos: [0, 1.43, 0], size: [0.24, 0.12, 0.22], shade: 0.95, uvSeed: 1716 },
+      ];
+      const hoodMaskBlocks: BlockSpec[] = [
+        // 頭頂・後頭部・側面の忍者頭巾（目元スリットを残す）
+        { pos: [0, 1.66, -0.01], size: [0.26, 0.14, 0.27], shade: 1.02, uvSeed: 1720 },
+        { pos: [0, 1.56, -0.07], size: [0.26, 0.2, 0.14], shade: 0.97, uvSeed: 1721 },
+        { pos: [-0.12, 1.57, 0.03], size: [0.05, 0.2, 0.2], shade: 0.99, uvSeed: 1722 },
+        { pos: [0.12, 1.57, 0.03], size: [0.05, 0.2, 0.2], shade: 0.99, uvSeed: 1723 },
+        // 鼻下〜顎を覆う覆面
+        { pos: [0, 1.5, 0.08], size: [0.24, 0.14, 0.12], shade: 0.96, uvSeed: 1724 },
+      ];
+      const armorBeltBlocks: BlockSpec[] = [
+        // 鎖帷子風の胸当て・腰帯
+        { pos: [0, 1.16, 0.13], size: [0.28, 0.34, 0.04], shade: 1.0, uvSeed: 1730 },
+        { pos: [0, 0.94, 0.01], size: [0.48, 0.1, 0.28], shade: 0.94, uvSeed: 1731 },
+        // 籠手（前腕プロテクター）
+        { pos: [-0.3, 0.99, 0.06], size: [0.15, 0.16, 0.17], shade: 1.02, uvSeed: 1732 },
+        { pos: [0.3, 0.99, 0.06], size: [0.15, 0.16, 0.17], shade: 1.02, uvSeed: 1733 },
+        // 額当て（鉢巻＋鉄板）
+        { pos: [0, 1.64, 0.135], size: [0.2, 0.055, 0.03], shade: 1.08, uvSeed: 1734 },
+        { pos: [0, 1.64, 0.01], size: [0.275, 0.045, 0.275], shade: 0.96, uvSeed: 1735 },
+        // 腰の苦無・手裏剣ポーチ
+        { pos: [0.24, 0.91, 0.08], size: [0.08, 0.14, 0.1], shade: 1.0, uvSeed: 1736 },
+        { pos: [-0.23, 0.91, 0.08], size: [0.07, 0.12, 0.09], shade: 1.0, uvSeed: 1737 },
+      ];
+      const skinBlocks: BlockSpec[] = [
+        // 目元スリットの顔・指先
+        { pos: [0, 1.58, 0.02], size: [0.22, 0.22, 0.22], shade: 1.0, uvSeed: 1740 },
+        { pos: [-0.3, 0.88, 0.07], size: [0.09, 0.1, 0.1], shade: 0.98, uvSeed: 1741 },
+        { pos: [0.3, 0.88, 0.07], size: [0.09, 0.1, 0.1], shade: 0.98, uvSeed: 1742 },
+      ];
+      const ninjatoBlocks: BlockSpec[] = [
+        // 背中の直刀（忍者刀鞘＋柄＋角鍔）
+        { pos: [0.02, 1.18, -0.15], size: [0.055, 0.96, 0.055], rot: [0.08, 0, -0.58], shade: 0.96, uvSeed: 1750 },
+        { pos: [0.28, 1.58, -0.18], size: [0.045, 0.26, 0.045], rot: [0.08, 0, -0.58], shade: 1.02, uvSeed: 1751 },
+        { pos: [0.21, 1.46, -0.17], size: [0.11, 0.03, 0.11], rot: [0.08, 0, -0.58], shade: 1.08, uvSeed: 1752 },
+      ];
+
+      return {
+        sandals: buildMergedBlocks(sandalsBlocks, 1.4),
+        suit: buildMergedBlocks(suitBlocks, 1.35),
+        hoodMask: buildMergedBlocks(hoodMaskBlocks, 1.4),
+        armorBelt: buildMergedBlocks(armorBeltBlocks, 1.5),
+        skin: buildMergedBlocks(skinBlocks, 1.6),
+        ninjato: buildMergedBlocks(ninjatoBlocks, 1.6),
+      };
+    })(),
+
+    kago: (() => {
+      // === 24. 駕籠 (殿様を乗せる大名駕籠・約1.58m高 × 幅1.08m × 担ぎ棒全長3.4m・+Z向き) ===
+      const skidsBlocks: BlockSpec[] = [
+        // 接地用の台座桟木（左右ソリ＋前後横桟）
+        { pos: [-0.4, 0.04, 0], size: [0.1, 0.08, 1.16], shade: 0.95, uvSeed: 1801 },
+        { pos: [0.4, 0.04, 0], size: [0.1, 0.08, 1.16], shade: 0.95, uvSeed: 1802 },
+        { pos: [0, 0.06, 0.46], size: [0.92, 0.06, 0.08], shade: 0.98, uvSeed: 1803 },
+        { pos: [0, 0.06, -0.46], size: [0.92, 0.06, 0.08], shade: 0.98, uvSeed: 1804 },
+      ];
+      const lacquerBodyBlocks: BlockSpec[] = [
+        // 黒漆塗りの床盤
+        { pos: [0, 0.12, 0], size: [0.96, 0.08, 1.14], shade: 0.98, uvSeed: 1810 },
+        // 四隅の立柱
+        { pos: [-0.43, 0.72, 0.51], size: [0.08, 1.16, 0.08], shade: 1.0, uvSeed: 1811 },
+        { pos: [0.43, 0.72, 0.51], size: [0.08, 1.16, 0.08], shade: 1.0, uvSeed: 1812 },
+        { pos: [-0.43, 0.72, -0.51], size: [0.08, 1.16, 0.08], shade: 0.98, uvSeed: 1813 },
+        { pos: [0.43, 0.72, -0.51], size: [0.08, 1.16, 0.08], shade: 0.98, uvSeed: 1814 },
+        // 背面壁（-Z）
+        { pos: [0, 0.72, -0.51], size: [0.82, 1.12, 0.06], shade: 0.96, uvSeed: 1815 },
+        // 前面下部腰板＆上部幕板（+Z）
+        { pos: [0, 0.41, 0.51], size: [0.82, 0.52, 0.06], shade: 0.98, uvSeed: 1816 },
+        { pos: [0, 1.19, 0.51], size: [0.82, 0.16, 0.06], shade: 1.0, uvSeed: 1817 },
+        // 左右側面の腰板＆上部軒桁
+        { pos: [-0.43, 0.41, 0], size: [0.06, 0.52, 0.96], shade: 0.98, uvSeed: 1818 },
+        { pos: [0.43, 0.41, 0], size: [0.06, 0.52, 0.96], shade: 0.98, uvSeed: 1819 },
+        { pos: [-0.43, 1.21, 0], size: [0.08, 0.12, 1.04], shade: 1.0, uvSeed: 1820 },
+        { pos: [0.43, 1.21, 0], size: [0.08, 0.12, 1.04], shade: 1.0, uvSeed: 1821 },
+        // 左右引き戸・後方側板
+        { pos: [-0.43, 0.92, -0.22], size: [0.05, 0.52, 0.44], shade: 0.95, uvSeed: 1822 },
+        { pos: [0.43, 0.92, -0.22], size: [0.05, 0.52, 0.44], shade: 0.95, uvSeed: 1823 },
+        // 反り屋根（3段の蒲鉾・切妻風黒漆屋根）
+        { pos: [0, 1.32, 0], size: [1.08, 0.07, 1.24], shade: 1.02, uvSeed: 1824 },
+        { pos: [0, 1.39, 0], size: [0.86, 0.08, 1.2], shade: 1.04, uvSeed: 1825 },
+        { pos: [0, 1.45, 0], size: [0.52, 0.07, 1.16], shade: 1.06, uvSeed: 1826 },
+        // 上部貫通の長い担ぎ棒（轅 ながえ：全長3.40m）
+        { pos: [0, 1.51, 0], size: [0.11, 0.11, 3.4], shade: 1.02, uvSeed: 1827 },
+        // 前後の肩当てストッパー
+        { pos: [0, 1.5, 1.54], size: [0.16, 0.06, 0.06], shade: 1.0, uvSeed: 1828 },
+        { pos: [0, 1.5, -1.54], size: [0.16, 0.06, 0.06], shade: 1.0, uvSeed: 1829 },
+      ];
+      const bambooBlindBlocks: BlockSpec[] = [
+        // 左右窓の竹御簾（すだれ・半開き）
+        { pos: [-0.425, 1.01, 0.22], size: [0.04, 0.28, 0.46], shade: 1.0, uvSeed: 1830 },
+        { pos: [0.425, 1.01, 0.22], size: [0.04, 0.28, 0.46], shade: 1.0, uvSeed: 1831 },
+        // 正面小窓の竹御簾
+        { pos: [0, 0.92, 0.505], size: [0.76, 0.42, 0.04], shade: 0.98, uvSeed: 1832 },
+        // 巻き上げた御簾ロール
+        { pos: [-0.44, 1.13, 0.22], size: [0.07, 0.07, 0.48], shade: 1.04, uvSeed: 1833 },
+        { pos: [0.44, 1.13, 0.22], size: [0.07, 0.07, 0.48], shade: 1.04, uvSeed: 1834 },
+      ];
+      const crimsonTrimBlocks: BlockSpec[] = [
+        // 駕籠内部の朱色錦座布団＆背当て
+        { pos: [0, 0.21, -0.06], size: [0.74, 0.1, 0.82], shade: 1.02, uvSeed: 1840 },
+        { pos: [0, 0.44, -0.42], size: [0.66, 0.38, 0.1], shade: 0.98, uvSeed: 1841 },
+        // 御簾の飾り房・朱紐（左右）
+        { pos: [-0.46, 1.13, 0.06], size: [0.03, 0.09, 0.04], shade: 1.05, uvSeed: 1842 },
+        { pos: [-0.46, 1.13, 0.38], size: [0.03, 0.09, 0.04], shade: 1.05, uvSeed: 1843 },
+        { pos: [0.46, 1.13, 0.06], size: [0.03, 0.09, 0.04], shade: 1.05, uvSeed: 1844 },
+        { pos: [0.46, 1.13, 0.38], size: [0.03, 0.09, 0.04], shade: 1.05, uvSeed: 1845 },
+      ];
+      const goldTrimBlocks: BlockSpec[] = [
+        // 担ぎ棒先端の金金具
+        { pos: [0, 1.51, 1.71], size: [0.13, 0.13, 0.1], shade: 1.08, uvSeed: 1850 },
+        { pos: [0, 1.51, -1.71], size: [0.13, 0.13, 0.1], shade: 1.08, uvSeed: 1851 },
+        // 屋根棟の担ぎ棒留め金金具
+        { pos: [0, 1.49, 0.42], size: [0.22, 0.15, 0.08], shade: 1.06, uvSeed: 1852 },
+        { pos: [0, 1.49, 0], size: [0.22, 0.15, 0.08], shade: 1.06, uvSeed: 1853 },
+        { pos: [0, 1.49, -0.42], size: [0.22, 0.15, 0.08], shade: 1.06, uvSeed: 1854 },
+        // 四隅の軒隅金具
+        { pos: [-0.51, 1.33, 0.59], size: [0.09, 0.09, 0.09], shade: 1.05, uvSeed: 1855 },
+        { pos: [0.51, 1.33, 0.59], size: [0.09, 0.09, 0.09], shade: 1.05, uvSeed: 1856 },
+        { pos: [-0.51, 1.33, -0.59], size: [0.09, 0.09, 0.09], shade: 1.05, uvSeed: 1857 },
+        { pos: [0.51, 1.33, -0.59], size: [0.09, 0.09, 0.09], shade: 1.05, uvSeed: 1858 },
+        // 側面・正面・背面の金家紋飾り
+        { pos: [-0.465, 0.43, 0], size: [0.02, 0.18, 0.18], shade: 1.08, uvSeed: 1859 },
+        { pos: [0.465, 0.43, 0], size: [0.02, 0.18, 0.18], shade: 1.08, uvSeed: 1860 },
+        { pos: [0, 0.43, 0.545], size: [0.18, 0.18, 0.02], shade: 1.08, uvSeed: 1861 },
+        { pos: [0, 0.72, -0.545], size: [0.22, 0.22, 0.02], shade: 1.08, uvSeed: 1862 },
+      ];
+
+      return {
+        skids: buildMergedBlocks(skidsBlocks, 1.25),
+        lacquerBody: buildMergedBlocks(lacquerBodyBlocks, 1.15),
+        bambooBlind: buildMergedBlocks(bambooBlindBlocks, 1.4),
+        crimsonTrim: buildMergedBlocks(crimsonTrimBlocks, 1.35),
+        goldTrim: buildMergedBlocks(goldTrimBlocks, 1.5),
       };
     })(),
   };
