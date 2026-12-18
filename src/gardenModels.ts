@@ -162,8 +162,19 @@ function makeMiterPrismGeometry(spec: MiterPrismSpec): THREE.BufferGeometry {
   }
   const spanY = Math.max(maxY - minY, 0.0001);
 
-  const L: [number, number, number][] = spec.profile.map(([y, z]) => [spec.xLeft(z), y, z]);
-  const R: [number, number, number][] = spec.profile.map(([y, z]) => [spec.xRight(z), y, z]);
+  const L: [number, number, number][] = [];
+  const R: [number, number, number][] = [];
+  for (const [y, z] of spec.profile) {
+    let lx = spec.xLeft(z);
+    let rx = spec.xRight(z);
+    if (lx > rx) {
+      const mid = (lx + rx) * 0.5;
+      lx = mid;
+      rx = mid;
+    }
+    L.push([lx, y, z]);
+    R.push([rx, y, z]);
+  }
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -700,99 +711,466 @@ export interface BukeYashikiGeoSet {
 
 const bukeYashikiCache = new Map<string, BukeYashikiGeoSet>();
 
-export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
+export function getBukeYashikiGeometries(
+  rawWidth = 5.6,
+  leftEnd: WallEndStyle = 'free',
+  rightEnd: WallEndStyle = 'free',
+  drawLeftHip = false,
+  drawRightHip = false,
+  leftJointOffset?: number,
+  rightJointOffset?: number
+): BukeYashikiGeoSet {
   const width = Math.max(5.6, Math.min(24.0, Math.round(rawWidth * 10) / 10));
-  const key = width.toFixed(1);
-  const cached = bukeYashikiCache.get(key);
-  if (cached) return cached;
-
   const extra = Math.max(0, width - 5.6);
   const halfExtra = extra * 0.5;
-  const wingLen = 1.42 + halfExtra;
-  const wingCX = 1.58 + halfExtra * 0.5;
+  const halfWidth = width * 0.5;
   const halfSideWall = 2.22 + halfExtra;
   const halfCornerPost = 2.28 + halfExtra;
   const halfRoof = 2.84 + halfExtra;
   const frontWingSpan = 1.4 + halfExtra;
 
-  const stoneBaseBlocks: BlockSpec[] = [
-    { pos: [0, 0.21, -0.15], size: [5.12 + extra, 0.42, 3.48], shade: 0.94, uvSeed: 1001 },
-    { pos: [0, 0.4, 1.56], size: [5.24 + extra, 0.08, 0.14], shade: 1.02, uvSeed: 1002 },
-    { pos: [0, 0.4, -1.86], size: [5.24 + extra, 0.08, 0.14], shade: 0.98, uvSeed: 1003 },
-    { pos: [-(2.56 + halfExtra), 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1004 },
-    { pos: [2.56 + halfExtra, 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1005 },
-    { pos: [-(2.42 + halfExtra), 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1006 },
-    { pos: [-1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1007 },
-    { pos: [1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1008 },
-    { pos: [2.42 + halfExtra, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1009 },
-    { pos: [0, 0.2, 1.88], size: [1.74, 0.4, 0.54], shade: 1.02, uvSeed: 1010 },
-    { pos: [0, 0.07, 2.28], size: [1.42, 0.14, 0.42], shade: 0.98, uvSeed: 1011 },
-    { pos: [-(1.85 + halfExtra * 0.5), 0.05, 1.98], size: [1.4 + halfExtra, 0.1, 0.22], shade: 0.95, uvSeed: 1012 },
-    { pos: [1.85 + halfExtra * 0.5, 0.05, 1.98], size: [1.4 + halfExtra, 0.1, 0.22], shade: 0.95, uvSeed: 1013 },
+  const defaultLeftJoint = -(0.75 + halfExtra);
+  const defaultRightJoint = 0.75 + halfExtra;
+  const clampJoint = (val: number, minV: number, maxV: number) => Math.max(minV, Math.min(maxV, val));
+  let leftJoint =
+    leftEnd === 'free' || leftEnd === 'flush' || leftJointOffset === undefined
+      ? defaultLeftJoint
+      : Math.round(clampJoint(leftJointOffset, -(halfWidth - 0.5), halfWidth - 1.2) * 20) / 20;
+  let rightJoint =
+    rightEnd === 'free' || rightEnd === 'flush' || rightJointOffset === undefined
+      ? defaultRightJoint
+      : Math.round(clampJoint(rightJointOffset, -(halfWidth - 1.2), halfWidth - 0.5) * 20) / 20;
+  if (leftJoint > rightJoint - 0.4) {
+    const mid = (leftJoint + rightJoint) * 0.5;
+    leftJoint = Math.round((mid - 0.2) * 20) / 20;
+    rightJoint = Math.round((mid + 0.2) * 20) / 20;
+  }
+
+  const key = `${width.toFixed(1)}_${leftEnd}_${rightEnd}_${drawLeftHip ? 1 : 0}_${drawRightHip ? 1 : 0}_${
+    leftEnd === 'free' || leftEnd === 'flush' ? 'd' : leftJoint.toFixed(2)
+  }_${rightEnd === 'free' || rightEnd === 'flush' ? 'd' : rightJoint.toFixed(2)}`;
+  const cached = bukeYashikiCache.get(key);
+  if (cached) return cached;
+
+  type BukeRoofSide = 'both' | 'posZ' | 'negZ' | 'ridge';
+  const makeXLeft = (
+    style: WallEndStyle,
+    freeX: number,
+    flushX: number,
+    teeInset: number,
+    roofSide: BukeRoofSide
+  ) => {
+    return (z: number) => {
+      const dz = z + 0.15;
+      switch (style) {
+        case 'turnPosZ':
+          return leftJoint + dz;
+        case 'turnNegZ':
+          return leftJoint - dz;
+        case 'tee':
+          if (roofSide === 'ridge') return leftJoint;
+          if (roofSide === 'posZ') return leftJoint + Math.max(0, dz);
+          if (roofSide === 'negZ') return leftJoint + Math.max(0, -dz);
+          return leftJoint + Math.max(teeInset, Math.abs(dz));
+        case 'flush':
+          return flushX;
+        case 'free':
+        default:
+          return freeX;
+      }
+    };
+  };
+
+  const makeXRight = (
+    style: WallEndStyle,
+    freeX: number,
+    flushX: number,
+    teeInset: number,
+    roofSide: BukeRoofSide
+  ) => {
+    return (z: number) => {
+      const dz = z + 0.15;
+      switch (style) {
+        case 'turnPosZ':
+          return rightJoint - dz;
+        case 'turnNegZ':
+          return rightJoint + dz;
+        case 'tee':
+          if (roofSide === 'ridge') return rightJoint;
+          if (roofSide === 'posZ') return rightJoint - Math.max(0, dz);
+          if (roofSide === 'negZ') return rightJoint - Math.max(0, -dz);
+          return rightJoint - Math.max(teeInset, Math.abs(dz));
+        case 'flush':
+          return flushX;
+        case 'free':
+        default:
+          return freeX;
+      }
+    };
+  };
+
+  const frontLeftEave = makeXLeft(leftEnd, -halfRoof, -halfWidth, 0, 'posZ')(1.94);
+  const frontRightEave = makeXRight(rightEnd, halfRoof, halfWidth, 0, 'posZ')(1.94);
+  const showFrontEntrance = frontLeftEave <= -1.12 && frontRightEave >= 1.12;
+
+  const frontWallLeftAt = makeXLeft(leftEnd, -halfSideWall, -halfWidth, 1.35, 'both');
+  const frontWallRightAt = makeXRight(rightEnd, halfSideWall, halfWidth, 1.35, 'both');
+  const frontPostLeftX = makeXLeft(leftEnd, -halfCornerPost, -halfWidth, 1.38, 'both')(1.36);
+  const frontPostRightX = makeXRight(rightEnd, halfCornerPost, halfWidth, 1.38, 'both')(1.36);
+  const backPostLeftX = makeXLeft(leftEnd, -halfCornerPost, -halfWidth, 1.38, 'both')(-1.66);
+  const backPostRightX = makeXRight(rightEnd, halfCornerPost, halfWidth, 1.38, 'both')(-1.66);
+
+  // 1. 基礎石垣 (stoneBase)
+  const stonePrisms: MiterPrismSpec[] = [
+    {
+      profile: [
+        [0, 1.59],
+        [0, -1.89],
+        [0.42, -1.89],
+        [0.42, 1.59],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.56 + halfExtra), -halfWidth, 1.45, 'both'),
+      xRight: makeXRight(rightEnd, 2.56 + halfExtra, halfWidth, 1.45, 'both'),
+      shade: 0.94,
+    },
+    {
+      profile: [
+        [0.36, 1.63],
+        [0.36, 1.49],
+        [0.44, 1.49],
+        [0.44, 1.63],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.62 + halfExtra), -halfWidth, 1.45, 'both'),
+      xRight: makeXRight(rightEnd, 2.62 + halfExtra, halfWidth, 1.45, 'both'),
+      shade: 1.02,
+    },
+    {
+      profile: [
+        [0.36, -1.79],
+        [0.36, -1.93],
+        [0.44, -1.93],
+        [0.44, -1.79],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.62 + halfExtra), -halfWidth, 1.45, 'both'),
+      xRight: makeXRight(rightEnd, 2.62 + halfExtra, halfWidth, 1.45, 'both'),
+      shade: 0.98,
+    },
   ];
 
-  const woodDeckBlocks: BlockSpec[] = [
-    { pos: [0, 0.48, 1.56], size: [5.16 + extra, 0.1, 0.52], shade: 0.98, uvSeed: 1020 },
-    { pos: [-(2.44 + halfExtra), 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1021 },
-    { pos: [2.44 + halfExtra, 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1022 },
-    { pos: [0, 0.5, 1.68], size: [1.76, 0.12, 0.62], shade: 1.03, uvSeed: 1023 },
-    { pos: [0, 0.36, 1.96], size: [1.62, 0.08, 0.24], shade: 0.96, uvSeed: 1024 },
+  const stoneBaseBlocks: BlockSpec[] = [];
+  if (leftEnd === 'free') {
+    stoneBaseBlocks.push(
+      { pos: [-(2.56 + halfExtra), 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1004 },
+      { pos: [-(2.42 + halfExtra), 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1006 }
+    );
+  }
+  if (rightEnd === 'free') {
+    stoneBaseBlocks.push(
+      { pos: [2.56 + halfExtra, 0.4, -0.15], size: [0.14, 0.08, 3.56], shade: 1.0, uvSeed: 1005 },
+      { pos: [2.42 + halfExtra, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1009 }
+    );
+  }
+  if (showFrontEntrance) {
+    stoneBaseBlocks.push(
+      { pos: [-1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1007 },
+      { pos: [1.15, 0.12, 1.72], size: [0.24, 0.24, 0.24], shade: 0.92, uvSeed: 1008 },
+      { pos: [0, 0.2, 1.88], size: [1.74, 0.4, 0.54], shade: 1.02, uvSeed: 1010 },
+      { pos: [0, 0.07, 2.28], size: [1.42, 0.14, 0.42], shade: 0.98, uvSeed: 1011 }
+    );
+  }
+  const footLeftLim = makeXLeft(leftEnd, -(2.55 + halfExtra), -halfWidth, 1.5, 'both')(1.98);
+  const footRightLim = makeXRight(rightEnd, 2.55 + halfExtra, halfWidth, 1.5, 'both')(1.98);
+  if (showFrontEntrance) {
+    const lStart = Math.max(footLeftLim, -(2.55 + halfExtra));
+    const lEnd = -1.15;
+    if (lEnd - lStart > 0.25) {
+      stoneBaseBlocks.push({
+        pos: [(lStart + lEnd) * 0.5, 0.05, 1.98],
+        size: [lEnd - lStart, 0.1, 0.22],
+        shade: 0.95,
+        uvSeed: 1012,
+      });
+    }
+    const rStart = 1.15;
+    const rEnd = Math.min(footRightLim, 2.55 + halfExtra);
+    if (rEnd - rStart > 0.25) {
+      stoneBaseBlocks.push({
+        pos: [(rStart + rEnd) * 0.5, 0.05, 1.98],
+        size: [rEnd - rStart, 0.1, 0.22],
+        shade: 0.95,
+        uvSeed: 1013,
+      });
+    }
+  } else if (footRightLim - footLeftLim > 0.4) {
+    stoneBaseBlocks.push({
+      pos: [(footLeftLim + footRightLim) * 0.5, 0.05, 1.98],
+      size: [footRightLim - footLeftLim, 0.1, 0.22],
+      shade: 0.95,
+      uvSeed: 1012,
+    });
+  }
+
+  // 2. 木造縁側・式台 (woodDeck)
+  const woodDeckPrisms: MiterPrismSpec[] = [
+    {
+      profile: [
+        [0.43, 1.82],
+        [0.43, 1.3],
+        [0.53, 1.3],
+        [0.53, 1.82],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.58 + halfExtra), -halfWidth, 1.45, 'both'),
+      xRight: makeXRight(rightEnd, 2.58 + halfExtra, halfWidth, 1.45, 'both'),
+      shade: 0.98,
+    },
+  ];
+  const woodDeckBlocks: BlockSpec[] = [];
+  if (leftEnd === 'free') {
+    woodDeckBlocks.push({ pos: [-(2.44 + halfExtra), 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1021 });
+  }
+  if (rightEnd === 'free') {
+    woodDeckBlocks.push({ pos: [2.44 + halfExtra, 0.48, -0.15], size: [0.36, 0.1, 3.48], shade: 0.95, uvSeed: 1022 });
+  }
+  if (showFrontEntrance) {
+    woodDeckBlocks.push(
+      { pos: [0, 0.5, 1.68], size: [1.76, 0.12, 0.62], shade: 1.03, uvSeed: 1023 },
+      { pos: [0, 0.36, 1.96], size: [1.62, 0.08, 0.24], shade: 0.96, uvSeed: 1024 }
+    );
+  }
+
+  // 3. 下部：なまこ壁腰壁 (namakoBase)
+  const namakoPrisms: MiterPrismSpec[] = [
+    {
+      profile: [
+        [0.52, -1.48],
+        [0.52, -1.76],
+        [1.28, -1.76],
+        [1.28, -1.48],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.31 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.31 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 0.96,
+    },
+  ];
+  if (showFrontEntrance) {
+    namakoPrisms.push(
+      {
+        profile: [
+          [0.52, 1.46],
+          [0.52, 1.18],
+          [1.28, 1.18],
+          [1.28, 1.46],
+        ],
+        xLeft: makeXLeft(leftEnd, -(2.29 + halfExtra), -halfWidth, 1.35, 'both'),
+        xRight: () => -0.87,
+        shade: 1.0,
+      },
+      {
+        profile: [
+          [0.52, 1.46],
+          [0.52, 1.18],
+          [1.28, 1.18],
+          [1.28, 1.46],
+        ],
+        xLeft: () => 0.87,
+        xRight: makeXRight(rightEnd, 2.29 + halfExtra, halfWidth, 1.35, 'both'),
+        shade: 1.0,
+      }
+    );
+  } else {
+    namakoPrisms.push({
+      profile: [
+        [0.52, 1.46],
+        [0.52, 1.18],
+        [1.28, 1.18],
+        [1.28, 1.46],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.29 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.29 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 1.0,
+    });
+  }
+  const namakoBaseBlocks: BlockSpec[] = [];
+  if (leftEnd === 'free') {
+    namakoBaseBlocks.push({ pos: [-halfSideWall, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1031 });
+  }
+  if (rightEnd === 'free') {
+    namakoBaseBlocks.push({ pos: [halfSideWall, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1032 });
+  }
+
+  // 4. 上部：白漆喰壁・妻壁 (shikkuiWall)
+  const shikkuiPrisms: MiterPrismSpec[] = [
+    {
+      profile: [
+        [1.28, -1.49],
+        [1.28, -1.75],
+        [2.4, -1.75],
+        [2.4, -1.49],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.3 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.3 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 0.97,
+    },
+  ];
+  if (showFrontEntrance) {
+    shikkuiPrisms.push(
+      {
+        profile: [
+          [1.28, 1.45],
+          [1.28, 1.19],
+          [2.4, 1.19],
+          [2.4, 1.45],
+        ],
+        xLeft: makeXLeft(leftEnd, -(2.29 + halfExtra), -halfWidth, 1.35, 'both'),
+        xRight: () => -0.87,
+        shade: 1.0,
+      },
+      {
+        profile: [
+          [1.28, 1.45],
+          [1.28, 1.19],
+          [2.4, 1.19],
+          [2.4, 1.45],
+        ],
+        xLeft: () => 0.87,
+        xRight: makeXRight(rightEnd, 2.29 + halfExtra, halfWidth, 1.35, 'both'),
+        shade: 1.0,
+      }
+    );
+  } else {
+    shikkuiPrisms.push({
+      profile: [
+        [1.28, 1.45],
+        [1.28, 1.19],
+        [2.4, 1.19],
+        [2.4, 1.45],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.29 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.29 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 1.0,
+    });
+  }
+
+  const shikkuiWallBlocks: BlockSpec[] = [];
+  if (showFrontEntrance) {
+    shikkuiWallBlocks.push({ pos: [0, 2.22, 1.32], size: [1.86, 0.36, 0.26], shade: 1.0, uvSeed: 1045 });
+  }
+  if (leftEnd === 'free') {
+    shikkuiWallBlocks.push(
+      { pos: [-halfSideWall, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1041 },
+      { pos: [-halfSideWall, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1046 },
+      { pos: [-halfSideWall, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1047 },
+      { pos: [-halfSideWall, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1048 },
+      { pos: [-halfSideWall, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1049 }
+    );
+  }
+  if (rightEnd === 'free') {
+    shikkuiWallBlocks.push(
+      { pos: [halfSideWall, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1042 },
+      { pos: [halfSideWall, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1050 },
+      { pos: [halfSideWall, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1051 },
+      { pos: [halfSideWall, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1052 },
+      { pos: [halfSideWall, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1053 }
+    );
+  }
+
+  // 5. 障子・格子窓 (shojiLattice)
+  const shojiLatticeBlocks: BlockSpec[] = [];
+  if (showFrontEntrance) {
+    shojiLatticeBlocks.push(
+      { pos: [-0.42, 1.3, 1.34], size: [0.82, 1.48, 0.08], shade: 0.99, uvSeed: 1060 },
+      { pos: [0.42, 1.3, 1.3], size: [0.82, 1.48, 0.08], shade: 0.97, uvSeed: 1061 }
+    );
+  }
+  if (leftEnd === 'free') {
+    shojiLatticeBlocks.push({
+      pos: [-halfSideWall - 0.04, 1.66, -0.15],
+      size: [0.08, 0.64, 1.28],
+      shade: 0.98,
+      uvSeed: 1064,
+    });
+  }
+  if (rightEnd === 'free') {
+    shojiLatticeBlocks.push({
+      pos: [halfSideWall + 0.04, 1.66, -0.15],
+      size: [0.08, 0.64, 1.28],
+      shade: 0.98,
+      uvSeed: 1065,
+    });
+  }
+
+  // 6. 木部構造 (timberFrame)
+  const timberPrisms: MiterPrismSpec[] = [
+    // 正面・腰桁
+    {
+      profile: [
+        [1.23, 1.53],
+        [1.23, 1.19],
+        [1.33, 1.19],
+        [1.33, 1.53],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.37 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.37 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 0.98,
+    },
+    // 正面・上部軒桁
+    {
+      profile: [
+        [2.31, 1.53],
+        [2.31, 1.19],
+        [2.45, 1.19],
+        [2.45, 1.53],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.42 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.42 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 0.98,
+    },
+    // 背面・上部軒桁
+    {
+      profile: [
+        [2.31, -1.49],
+        [2.31, -1.83],
+        [2.45, -1.83],
+        [2.45, -1.49],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.42 + halfExtra), -halfWidth, 1.35, 'both'),
+      xRight: makeXRight(rightEnd, 2.42 + halfExtra, halfWidth, 1.35, 'both'),
+      shade: 0.96,
+    },
   ];
 
-  const namakoBaseBlocks: BlockSpec[] = [
-    { pos: [0, 0.9, -1.62], size: [4.62 + extra, 0.76, 0.28], shade: 0.96, uvSeed: 1030 },
-    { pos: [-halfSideWall, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1031 },
-    { pos: [halfSideWall, 0.9, -0.15], size: [0.28, 0.76, 3.12], shade: 0.98, uvSeed: 1032 },
-    { pos: [-wingCX, 0.9, 1.32], size: [wingLen, 0.76, 0.28], shade: 1.0, uvSeed: 1033 },
-    { pos: [wingCX, 0.9, 1.32], size: [wingLen, 0.76, 0.28], shade: 1.0, uvSeed: 1034 },
-  ];
+  const timberFrameBlocks: BlockSpec[] = [];
+  if (leftEnd === 'free') {
+    timberFrameBlocks.push(
+      { pos: [-halfCornerPost, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1070 },
+      { pos: [-halfCornerPost, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1072 },
+      { pos: [-(2.42 + halfExtra), 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1078 },
+      { pos: [-halfCornerPost, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1083 },
+      { pos: [-halfCornerPost, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1085 }
+    );
+  }
+  if (rightEnd === 'free') {
+    timberFrameBlocks.push(
+      { pos: [halfCornerPost, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1071 },
+      { pos: [halfCornerPost, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1073 },
+      { pos: [2.42 + halfExtra, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1079 },
+      { pos: [halfCornerPost, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1084 },
+      { pos: [halfCornerPost, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1086 }
+    );
+  }
+  if (showFrontEntrance) {
+    timberFrameBlocks.push(
+      { pos: [-0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1074 },
+      { pos: [0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1075 },
+      { pos: [-0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1076 },
+      { pos: [0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1077 },
+      { pos: [0, 2.04, 1.66], size: [1.96, 0.12, 0.72], shade: 1.0, uvSeed: 1087 }
+    );
+  }
 
-  const shikkuiWallBlocks: BlockSpec[] = [
-    { pos: [0, 1.84, -1.62], size: [4.6 + extra, 1.12, 0.26], shade: 0.97, uvSeed: 1040 },
-    { pos: [-halfSideWall, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1041 },
-    { pos: [halfSideWall, 1.84, -0.15], size: [0.26, 1.12, 3.1], shade: 0.99, uvSeed: 1042 },
-    { pos: [-wingCX, 1.84, 1.32], size: [wingLen, 1.12, 0.26], shade: 1.0, uvSeed: 1043 },
-    { pos: [wingCX, 1.84, 1.32], size: [wingLen, 1.12, 0.26], shade: 1.0, uvSeed: 1044 },
-    { pos: [0, 2.22, 1.32], size: [1.86, 0.36, 0.26], shade: 1.0, uvSeed: 1045 },
-    { pos: [-halfSideWall, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1046 },
-    { pos: [-halfSideWall, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1047 },
-    { pos: [-halfSideWall, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1048 },
-    { pos: [-halfSideWall, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1049 },
-    { pos: [halfSideWall, 2.52, -0.15], size: [0.24, 0.24, 2.66], shade: 1.0, uvSeed: 1050 },
-    { pos: [halfSideWall, 2.74, -0.15], size: [0.24, 0.22, 1.98], shade: 1.01, uvSeed: 1051 },
-    { pos: [halfSideWall, 2.94, -0.15], size: [0.24, 0.2, 1.28], shade: 1.02, uvSeed: 1052 },
-    { pos: [halfSideWall, 3.12, -0.15], size: [0.24, 0.18, 0.6], shade: 1.02, uvSeed: 1053 },
-  ];
-
-  const shojiLatticeBlocks: BlockSpec[] = [
-    { pos: [-0.42, 1.3, 1.34], size: [0.82, 1.48, 0.08], shade: 0.99, uvSeed: 1060 },
-    { pos: [0.42, 1.3, 1.3], size: [0.82, 1.48, 0.08], shade: 0.97, uvSeed: 1061 },
-    { pos: [-halfSideWall - 0.04, 1.66, -0.15], size: [0.08, 0.64, 1.28], shade: 0.98, uvSeed: 1064 },
-    { pos: [halfSideWall + 0.04, 1.66, -0.15], size: [0.08, 0.64, 1.28], shade: 0.98, uvSeed: 1065 },
-  ];
-
-  const timberFrameBlocks: BlockSpec[] = [
-    { pos: [-halfCornerPost, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1070 },
-    { pos: [halfCornerPost, 1.45, 1.36], size: [0.18, 1.96, 0.18], shade: 0.96, uvSeed: 1071 },
-    { pos: [-halfCornerPost, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1072 },
-    { pos: [halfCornerPost, 1.45, -1.66], size: [0.18, 1.96, 0.18], shade: 0.94, uvSeed: 1073 },
-    { pos: [-0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1074 },
-    { pos: [0.88, 1.45, 1.36], size: [0.16, 1.96, 0.16], shade: 0.98, uvSeed: 1075 },
-    { pos: [-0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1076 },
-    { pos: [0.88, 1.28, 1.92], size: [0.16, 1.58, 0.16], shade: 1.0, uvSeed: 1077 },
-    { pos: [-(2.42 + halfExtra), 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1078 },
-    { pos: [2.42 + halfExtra, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1079 },
-    { pos: [0, 1.28, 1.36], size: [4.74 + extra, 0.1, 0.34], shade: 0.98, uvSeed: 1080 },
-    { pos: [0, 2.38, 1.36], size: [4.84 + extra, 0.14, 0.34], shade: 0.98, uvSeed: 1081 },
-    { pos: [0, 2.38, -1.66], size: [4.84 + extra, 0.14, 0.34], shade: 0.96, uvSeed: 1082 },
-    { pos: [-halfCornerPost, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1083 },
-    { pos: [halfCornerPost, 1.28, -0.15], size: [0.34, 0.1, 3.18], shade: 0.96, uvSeed: 1084 },
-    { pos: [-halfCornerPost, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1085 },
-    { pos: [halfCornerPost, 2.38, -0.15], size: [0.34, 0.14, 3.18], shade: 0.96, uvSeed: 1086 },
-    { pos: [0, 2.04, 1.66], size: [1.96, 0.12, 0.72], shade: 1.0, uvSeed: 1087 },
-  ];
-
-  // 左右翼の格子出窓＆中間柱（延長に応じて自動配列）
+  // 左右翼の格子出窓＆中間柱（90度接続の入隅位置に干渉する場合は自動省略）
+  const winMinX = frontWallLeftAt(1.37) + 0.16;
+  const winMaxX = frontWallRightAt(1.37) - 0.16;
   const winCountPerWing = Math.max(1, Math.round(frontWingSpan / 1.55));
   const bayWidth = frontWingSpan / winCountPerWing;
   const winW = Math.min(1.05, bayWidth * 0.62);
@@ -800,25 +1178,30 @@ export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
     const offset = 0.88 + (i + 0.5) * bayWidth;
     for (const sign of [-1, 1] as const) {
       const wx = sign * offset;
-      shojiLatticeBlocks.push({
-        pos: [wx, 1.66, 1.37],
-        size: [winW, 0.64, 0.08],
-        shade: 1.0,
-        uvSeed: 1130 + i * 2 + (sign > 0 ? 1 : 0),
-      });
-      timberFrameBlocks.push(
-        { pos: [wx, 1.98, 1.4], size: [winW + 0.08, 0.06, 0.12], shade: 0.95, uvSeed: 1160 + i * 4 },
-        { pos: [wx, 1.34, 1.4], size: [winW + 0.08, 0.06, 0.12], shade: 0.95, uvSeed: 1161 + i * 4 }
-      );
+      if (wx - winW * 0.5 >= winMinX && wx + winW * 0.5 <= winMaxX) {
+        shojiLatticeBlocks.push({
+          pos: [wx, 1.66, 1.37],
+          size: [winW, 0.64, 0.08],
+          shade: 1.0,
+          uvSeed: 1130 + i * 2 + (sign > 0 ? 1 : 0),
+        });
+        timberFrameBlocks.push(
+          { pos: [wx, 1.98, 1.4], size: [winW + 0.08, 0.06, 0.12], shade: 0.95, uvSeed: 1160 + i * 4 },
+          { pos: [wx, 1.34, 1.4], size: [winW + 0.08, 0.06, 0.12], shade: 0.95, uvSeed: 1161 + i * 4 }
+        );
+      }
     }
     if (i > 0) {
       const px = 0.88 + i * bayWidth;
-      timberFrameBlocks.push(
-        { pos: [-px, 1.45, 1.36], size: [0.15, 1.96, 0.16], shade: 0.96, uvSeed: 1180 + i },
-        { pos: [px, 1.45, 1.36], size: [0.15, 1.96, 0.16], shade: 0.96, uvSeed: 1190 + i },
-        { pos: [-px, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1200 + i },
-        { pos: [px, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1205 + i }
-      );
+      for (const sign of [-1, 1] as const) {
+        const postX = sign * px;
+        if (postX >= frontPostLeftX + 0.25 && postX <= frontPostRightX - 0.25) {
+          timberFrameBlocks.push(
+            { pos: [postX, 1.45, 1.36], size: [0.15, 1.96, 0.16], shade: 0.96, uvSeed: 1180 + i + (sign > 0 ? 10 : 0) },
+            { pos: [postX, 0.34, 1.72], size: [0.14, 0.24, 0.14], shade: 0.92, uvSeed: 1200 + i + (sign > 0 ? 5 : 0) }
+          );
+        }
+      }
     }
   }
 
@@ -826,38 +1209,48 @@ export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
   const backSegs = Math.max(2, Math.round((4.56 + extra) / 1.8));
   for (let i = 1; i < backSegs; i++) {
     const bx = -halfCornerPost + (i / backSegs) * (halfCornerPost * 2);
-    timberFrameBlocks.push({
-      pos: [bx, 1.45, -1.66],
-      size: [0.15, 1.96, 0.16],
-      shade: 0.94,
-      uvSeed: 1220 + i,
-    });
+    if (bx >= backPostLeftX + 0.22 && bx <= backPostRightX - 0.22) {
+      timberFrameBlocks.push({
+        pos: [bx, 1.45, -1.66],
+        size: [0.15, 1.96, 0.16],
+        shade: 0.94,
+        uvSeed: 1220 + i,
+      });
+    }
   }
 
-  // 垂木（正面・背面軒裏）
+  // 垂木（正面・背面軒裏、コーナー隅に干渉しない範囲で配置）
+  const frontRafterMinX = makeXLeft(leftEnd, -(2.45 + halfExtra), -halfWidth, 0, 'posZ')(1.66) + 0.1;
+  const frontRafterMaxX = makeXRight(rightEnd, 2.45 + halfExtra, halfWidth, 0, 'posZ')(1.66) - 0.1;
+  const backRafterMinX = makeXLeft(leftEnd, -(2.45 + halfExtra), -halfWidth, 0, 'negZ')(-1.96) + 0.1;
+  const backRafterMaxX = makeXRight(rightEnd, 2.45 + halfExtra, halfWidth, 0, 'negZ')(-1.96) - 0.1;
   const rafterSpan = 4.8 + extra;
   const rafterCount = Math.max(7, Math.round(rafterSpan / 0.8) + 1);
   for (let i = 0; i < rafterCount; i++) {
     const rx = -rafterSpan * 0.5 + (i / (rafterCount - 1)) * rafterSpan;
-    timberFrameBlocks.push(
-      {
+    if (rx >= frontRafterMinX && rx <= frontRafterMaxX) {
+      timberFrameBlocks.push({
         pos: [rx, 2.34, 1.66],
         size: [0.09, 0.08, 0.72],
         rot: [0.46, 0, 0],
         shade: 0.92,
         uvSeed: 1250 + i,
-      },
-      {
+      });
+    }
+    if (rx >= backRafterMinX && rx <= backRafterMaxX) {
+      timberFrameBlocks.push({
         pos: [rx, 2.34, -1.96],
         size: [0.09, 0.08, 0.72],
         rot: [-0.46, 0, 0],
         shade: 0.9,
         uvSeed: 1300 + i,
-      }
-    );
+      });
+    }
   }
 
+  // 7. 切妻本瓦葺屋根・棟瓦・隅棟 (kawaraRoof)
   const roofPrisms: MiterPrismSpec[] = [
+    // 正面勾配 (+Z)
     {
       profile: [
         [3.26, -0.15],
@@ -865,10 +1258,11 @@ export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
         [2.38, 1.94],
         [3.42, -0.15],
       ],
-      xLeft: () => -halfRoof,
-      xRight: () => halfRoof,
+      xLeft: makeXLeft(leftEnd, -halfRoof, -halfWidth, 0, 'posZ'),
+      xRight: makeXRight(rightEnd, halfRoof, halfWidth, 0, 'posZ'),
       shade: 1.0,
     },
+    // 背面勾配 (-Z)
     {
       profile: [
         [3.42, -0.15],
@@ -876,11 +1270,37 @@ export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
         [2.24, -2.18],
         [3.26, -0.15],
       ],
-      xLeft: () => -halfRoof,
-      xRight: () => halfRoof,
+      xLeft: makeXLeft(leftEnd, -halfRoof, -halfWidth, 0, 'negZ'),
+      xRight: makeXRight(rightEnd, halfRoof, halfWidth, 0, 'negZ'),
       shade: 0.95,
     },
+    // 棟瓦・下段
     {
+      profile: [
+        [3.4, -0.01],
+        [3.4, -0.29],
+        [3.56, -0.29],
+        [3.56, -0.01],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.88 + halfExtra), -halfWidth, 0, 'ridge'),
+      xRight: makeXRight(rightEnd, 2.88 + halfExtra, halfWidth, 0, 'ridge'),
+      shade: 0.94,
+    },
+    // 棟瓦・上段
+    {
+      profile: [
+        [3.53, -0.06],
+        [3.53, -0.24],
+        [3.65, -0.24],
+        [3.65, -0.06],
+      ],
+      xLeft: makeXLeft(leftEnd, -(2.92 + halfExtra), -halfWidth, 0, 'ridge'),
+      xRight: makeXRight(rightEnd, 2.92 + halfExtra, halfWidth, 0, 'ridge'),
+      shade: 1.05,
+    },
+  ];
+  if (showFrontEntrance) {
+    roofPrisms.push({
       profile: [
         [2.42, 1.34],
         [1.98, 2.26],
@@ -890,34 +1310,109 @@ export function getBukeYashikiGeometries(rawWidth = 5.6): BukeYashikiGeoSet {
       xLeft: () => -1.16,
       xRight: () => 1.16,
       shade: 1.03,
-    },
-  ];
+    });
+  }
 
-  const roofBlocks: BlockSpec[] = [
-    { pos: [0, 3.48, -0.15], size: [5.76 + extra, 0.16, 0.28], shade: 0.94, uvSeed: 1110 },
-    { pos: [0, 3.59, -0.15], size: [5.84 + extra, 0.12, 0.18], shade: 1.05, uvSeed: 1111 },
-    { pos: [-(2.88 + halfExtra), 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1112 },
-    { pos: [2.88 + halfExtra, 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1113 },
-    { pos: [-(2.8 + halfExtra), 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1114 },
-    { pos: [2.8 + halfExtra, 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1115 },
-    { pos: [-(2.8 + halfExtra), 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1116 },
-    { pos: [2.8 + halfExtra, 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1117 },
-    { pos: [0, 2.55, 1.38], size: [2.36, 0.1, 0.18], shade: 1.04, uvSeed: 1118 },
-    { pos: [-1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1119 },
-    { pos: [1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1120 },
-  ];
+  const roofBlocks: BlockSpec[] = [];
+  if (leftEnd === 'free') {
+    roofBlocks.push(
+      { pos: [-(2.88 + halfExtra), 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1112 },
+      { pos: [-(2.8 + halfExtra), 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1114 },
+      { pos: [-(2.8 + halfExtra), 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1116 }
+    );
+  }
+  if (rightEnd === 'free') {
+    roofBlocks.push(
+      { pos: [2.88 + halfExtra, 3.56, -0.15], size: [0.18, 0.34, 0.34], shade: 1.08, uvSeed: 1113 },
+      { pos: [2.8 + halfExtra, 2.88, 0.88], size: [0.14, 0.12, 2.28], rot: [0.47, 0, 0], shade: 1.04, uvSeed: 1115 },
+      { pos: [2.8 + halfExtra, 2.88, -1.18], size: [0.14, 0.12, 2.28], rot: [-0.47, 0, 0], shade: 1.02, uvSeed: 1117 }
+    );
+  }
+  if (showFrontEntrance) {
+    roofBlocks.push(
+      { pos: [0, 2.55, 1.38], size: [2.36, 0.1, 0.18], shade: 1.04, uvSeed: 1118 },
+      { pos: [-1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1119 },
+      { pos: [1.14, 2.28, 1.82], size: [0.12, 0.1, 1.04], rot: [0.42, 0, 0], shade: 1.06, uvSeed: 1120 }
+    );
+  }
+
+  // 90度コーナー接続時の45度隅棟瓦・隅鬼瓦・谷樋瓦
+  const addBukeCornerHip = (cornerX: number, signX: number, signZ: number, seedBase: number) => {
+    const start = new THREE.Vector3(cornerX, 3.44, -0.15);
+    const end = new THREE.Vector3(cornerX + signX * 2.09, 2.38, -0.15 + signZ * 2.09);
+    const dir = new THREE.Vector3().subVectors(end, start);
+    const hipLen = dir.length();
+    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().normalize());
+    const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+
+    const vEnd = new THREE.Vector3(cornerX - signX * 2.04, 2.36, -0.15 - signZ * 2.04);
+    const vDir = new THREE.Vector3().subVectors(vEnd, start);
+    const vLen = vDir.length();
+    const vMid = new THREE.Vector3().addVectors(start, vEnd).multiplyScalar(0.5);
+    const vQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), vDir.clone().normalize());
+    const vE = new THREE.Euler().setFromQuaternion(vQ, 'XYZ');
+
+    roofBlocks.push(
+      // 外隅・下り棟（下段・上段）
+      {
+        pos: [mid.x, mid.y, mid.z],
+        size: [0.22, 0.12, hipLen],
+        rot: [e.x, e.y, e.z],
+        shade: 1.02,
+        uvSeed: seedBase,
+      },
+      {
+        pos: [mid.x, mid.y + 0.075, mid.z],
+        size: [0.14, 0.08, hipLen * 0.96],
+        rot: [e.x, e.y, e.z],
+        shade: 1.06,
+        uvSeed: seedBase + 1,
+      },
+      // 外隅の隅鬼瓦
+      {
+        pos: [cornerX + signX * 2.03, 2.46, -0.15 + signZ * 2.03],
+        size: [0.18, 0.24, 0.18],
+        rot: [0, Math.atan2(signX, signZ), 0],
+        shade: 1.08,
+        uvSeed: seedBase + 2,
+      },
+      // 頂部の棟交点飾り瓦
+      {
+        pos: [cornerX, 3.57, -0.15],
+        size: [0.3, 0.22, 0.3],
+        shade: 1.07,
+        uvSeed: seedBase + 3,
+      },
+      // 入隅の谷瓦（45度谷線カバー）
+      {
+        pos: [vMid.x, vMid.y, vMid.z],
+        size: [0.16, 0.08, vLen],
+        rot: [vE.x, vE.y, vE.z],
+        shade: 0.92,
+        uvSeed: seedBase + 4,
+      }
+    );
+  };
+
+  if (drawLeftHip && (leftEnd === 'turnPosZ' || leftEnd === 'turnNegZ')) {
+    addBukeCornerHip(leftJoint, -1, leftEnd === 'turnPosZ' ? -1 : 1, 2200);
+  }
+  if (drawRightHip && (rightEnd === 'turnPosZ' || rightEnd === 'turnNegZ')) {
+    addBukeCornerHip(rightJoint, 1, rightEnd === 'turnPosZ' ? -1 : 1, 2220);
+  }
 
   const built: BukeYashikiGeoSet = {
-    stoneBase: buildMergedBlocks(stoneBaseBlocks, 0.95),
-    woodDeck: buildMergedBlocks(woodDeckBlocks, 1.05),
-    namakoBase: buildMergedBlocks(namakoBaseBlocks, 0.92),
-    shikkuiWall: buildMergedBlocks(shikkuiWallBlocks, 0.85),
+    stoneBase: buildMixedPart(stonePrisms, stoneBaseBlocks, 0.95),
+    woodDeck: buildMixedPart(woodDeckPrisms, woodDeckBlocks, 1.05),
+    namakoBase: buildMixedPart(namakoPrisms, namakoBaseBlocks, 0.92),
+    shikkuiWall: buildMixedPart(shikkuiPrisms, shikkuiWallBlocks, 0.85),
     shojiLattice: buildMergedBlocks(shojiLatticeBlocks, 1.1),
-    timberFrame: buildMergedBlocks(timberFrameBlocks, 1.0),
+    timberFrame: buildMixedPart(timberPrisms, timberFrameBlocks, 1.0),
     kawaraRoof: buildMixedPart(roofPrisms, roofBlocks, 0.95),
   };
 
-  if (bukeYashikiCache.size > 32) {
+  if (bukeYashikiCache.size > 64) {
     const firstKey = bukeYashikiCache.keys().next().value;
     if (firstKey) {
       const old = bukeYashikiCache.get(firstKey);

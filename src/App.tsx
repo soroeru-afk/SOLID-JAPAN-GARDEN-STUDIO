@@ -14,8 +14,26 @@ import {
   Lock, Unlock, Scan, ArrowUpDown,
   Play, Pause, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
   Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify,
-  History, Pin, LocateFixed, BookmarkCheck
+  History, Pin, LocateFixed, BookmarkCheck, BookmarkPlus, Pencil, Check, ArrowUp, ArrowDown, CopyPlus,
+  Folder, FolderCheck, ExternalLink
 } from 'lucide-react';
+import {
+  loadPatternsFromIndexedDb,
+  savePatternsToIndexedDb,
+  loadDefaultPresetFromIndexedDb,
+  saveDefaultPresetToIndexedDb,
+  getShowSaveFilePicker,
+  getShowDirectoryPicker,
+  ensureDirReadWritePermission,
+  loadExportFileHandleFromIndexedDb,
+  saveExportFileHandleToIndexedDb,
+  loadExportDirHandleFromIndexedDb,
+  saveExportDirHandleToIndexedDb,
+  clearExportDirHandleFromIndexedDb,
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+  safeLocalStorageRemove,
+} from './patternStorage';
 import {
   getGardenMaterials,
   getGroundMaterials,
@@ -441,6 +459,7 @@ type HistoryAction =
   | { type: 'COMMIT'; next: SceneSnapshot }
   | { type: 'TRANSIENT'; next: SceneSnapshot }
   | { type: 'COMMIT_SNAPSHOT'; snapshot: SceneSnapshot }
+  | { type: 'REPLACE_HISTORY'; history: HistoryState }
   | { type: 'UNDO' }
   | { type: 'REDO' };
 
@@ -473,6 +492,9 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
         present: state.present,
         future: [],
       };
+    }
+    case 'REPLACE_HISTORY': {
+      return action.history;
     }
     case 'UNDO': {
       if (state.past.length === 0) return state;
@@ -519,8 +541,10 @@ const roundCamCoord = (n: number) => Math.round(n * 1000) / 1000;
 function CameraController({
   viewMode,
   presetTrigger,
+  snapTrigger,
   initialCameraPose,
   pendingCameraGoalRef,
+  snapCameraGoalRef,
   getCurrentCameraPoseRef,
   canAutoSaveCamera,
   onScheduleAutoSave,
@@ -537,8 +561,10 @@ function CameraController({
 }: {
   viewMode: ViewMode;
   presetTrigger: number;
+  snapTrigger: number;
   initialCameraPose: CameraPose | null;
   pendingCameraGoalRef: React.MutableRefObject<{ pos: [number, number, number]; target: [number, number, number] } | null>;
+  snapCameraGoalRef: React.MutableRefObject<{ pos: [number, number, number]; target: [number, number, number] } | null>;
   getCurrentCameraPoseRef: React.MutableRefObject<(() => CameraPose | null) | null>;
   canAutoSaveCamera: boolean;
   onScheduleAutoSave: () => void;
@@ -557,6 +583,7 @@ function CameraController({
   const controlsRef = useRef<any>(null);
   const droneTimeRef = useRef<number>(0);
   const lastHandledPresetTriggerRef = useRef<number>(presetTrigger);
+  const lastHandledSnapTriggerRef = useRef<number>(snapTrigger);
   const suppressChangeSaveRef = useRef<boolean>(false);
   const initialAppliedRef = useRef<boolean>(false);
   const viewModeRef = useRef<ViewMode>(viewMode);
@@ -591,6 +618,27 @@ function CameraController({
       suppressChangeSaveRef.current = false;
     }
   }, [camera, initialCameraPose]);
+
+  useLayoutEffect(() => {
+    if (snapTrigger === lastHandledSnapTriggerRef.current) return;
+    lastHandledSnapTriggerRef.current = snapTrigger;
+    const goal = snapCameraGoalRef.current;
+    snapCameraGoalRef.current = null;
+    if (!goal) return;
+    transitionRef.current.active = false;
+    pendingCameraGoalRef.current = null;
+    const ctrl = controlsRef.current;
+    suppressChangeSaveRef.current = true;
+    camera.position.set(...goal.pos);
+    if (ctrl) {
+      const prevDamp = ctrl.enableDamping;
+      ctrl.enableDamping = false;
+      ctrl.target.set(...goal.target);
+      ctrl.update();
+      ctrl.enableDamping = prevDamp;
+    }
+    suppressChangeSaveRef.current = false;
+  }, [snapTrigger, camera, snapCameraGoalRef, pendingCameraGoalRef]);
 
   useEffect(() => {
     getCurrentCameraPoseRef.current = () => {
@@ -1838,12 +1886,22 @@ function NamakoWall({
   );
 }
 
-// 17. 武家屋敷（海鼠壁腰壁・式台玄関・切妻本瓦葺・夜間障子点灯・横幅延長対応）
+// 17. 武家屋敷（海鼠壁腰壁・式台玄関・切妻本瓦葺・夜間障子点灯・横幅延長＆90度入隅出隅対応）
+interface BukeYashikiCornerInfo {
+  leftEnd: WallEndStyle;
+  rightEnd: WallEndStyle;
+  drawLeftHip: boolean;
+  drawRightHip: boolean;
+  leftJointOffset?: number;
+  rightJointOffset?: number;
+}
+
 function BukeYashiki({
   position,
   rotation,
   scale,
   yashikiLength = 5.6,
+  cornerInfo,
   isDragging,
   isSelected,
   onPointerDown,
@@ -1852,7 +1910,26 @@ function BukeYashiki({
 }: any) {
   const [hovered, setHovered] = useState(false);
   const mats = useMemo(() => getGardenMaterials(), []);
-  const geos = useMemo(() => getBukeYashikiGeometries(yashikiLength), [yashikiLength]);
+  const leftEnd: WallEndStyle = cornerInfo?.leftEnd ?? 'free';
+  const rightEnd: WallEndStyle = cornerInfo?.rightEnd ?? 'free';
+  const drawLeftHip = Boolean(cornerInfo?.drawLeftHip);
+  const drawRightHip = Boolean(cornerInfo?.drawRightHip);
+  const leftJointOffset: number | undefined = cornerInfo?.leftJointOffset;
+  const rightJointOffset: number | undefined = cornerInfo?.rightJointOffset;
+
+  const geos = useMemo(
+    () =>
+      getBukeYashikiGeometries(
+        yashikiLength,
+        leftEnd,
+        rightEnd,
+        drawLeftHip,
+        drawRightHip,
+        leftJointOffset,
+        rightJointOffset
+      ),
+    [yashikiLength, leftEnd, rightEnd, drawLeftHip, drawRightHip, leftJointOffset, rightJointOffset]
+  );
   const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
 
   return (
@@ -2433,6 +2510,280 @@ function snapNamakoWallDrag(
   return bestResult ?? { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
 }
 
+// === 武家屋敷 90度接続・T字接続・直結・磁気スナップ計算ヘルパー ===
+function computeBukeYashikiCornerMap(objects: GardenObject[]): Record<string, BukeYashikiCornerInfo> {
+  const yashikis = objects.filter((o) => o.type === 'bukeYashiki');
+  const result: Record<string, BukeYashikiCornerInfo> = {};
+  if (yashikis.length < 2) return result;
+
+  const meta = yashikis.map((w) => {
+    const scale = w.scale || 1.0;
+    const heightScale = w.heightScale ?? 1.0;
+    const len = getBukeYashikiLength(w);
+    const halfLocal = len * 0.5;
+    const jointLocal = halfLocal - 2.05;
+    const halfWorld = halfLocal * scale;
+    const jointWorld = jointLocal * scale;
+    const axes = getNamakoAxes(w.rotation[1]);
+    const ridgeCX = w.position[0] + axes.vx * (-0.15 * scale);
+    const ridgeCZ = w.position[2] + axes.vz * (-0.15 * scale);
+    return {
+      w,
+      scale,
+      heightScale,
+      len,
+      halfWorld,
+      jointLocal,
+      jointWorld,
+      ...axes,
+      ridgeCX,
+      ridgeCZ,
+      lx: ridgeCX - axes.ux * jointWorld,
+      lz: ridgeCZ - axes.uz * jointWorld,
+      rx: ridgeCX + axes.ux * jointWorld,
+      rz: ridgeCZ + axes.uz * jointWorld,
+      flx: ridgeCX - axes.ux * halfWorld,
+      flz: ridgeCZ - axes.uz * halfWorld,
+      frx: ridgeCX + axes.ux * halfWorld,
+      frz: ridgeCZ + axes.uz * halfWorld,
+    };
+  });
+
+  for (const m of meta) {
+    let leftEnd: WallEndStyle = 'free';
+    let rightEnd: WallEndStyle = 'free';
+    let drawLeftHip = false;
+    let drawRightHip = false;
+    let leftJointOffset: number | undefined = undefined;
+    let rightJointOffset: number | undefined = undefined;
+
+    const resolveEndpoint = (isLeft: boolean) => {
+      const endX = isLeft ? m.lx : m.rx;
+      const endZ = isLeft ? m.lz : m.rz;
+      const flushX = isLeft ? m.flx : m.frx;
+      const flushZ = isLeft ? m.flz : m.frz;
+      const outX = isLeft ? -m.ux : m.ux;
+      const outZ = isLeft ? -m.uz : m.uz;
+
+      let bestStyle: WallEndStyle = 'free';
+      let bestHip = false;
+      let bestJointOffset: number | undefined = undefined;
+      let bestDist = Infinity;
+
+      for (const other of meta) {
+        if (other.w.id === m.w.id) continue;
+        if (
+          Math.abs(m.w.position[1] - other.w.position[1]) > 0.35 ||
+          Math.abs(m.scale - other.scale) > 0.25 ||
+          Math.abs(m.heightScale - other.heightScale) > 0.25
+        ) {
+          continue;
+        }
+        const minScale = Math.min(m.scale, other.scale);
+        const tol = 1.25 * minScale;
+        const dotAxis = m.ux * other.ux + m.uz * other.uz;
+
+        // 1. 90度コーナー接続（入隅・出隅）
+        if (Math.abs(dotAxis) < 0.18) {
+          const det = m.uz * other.ux - m.ux * other.uz;
+          let tm = (endX - m.ridgeCX) * m.ux + (endZ - m.ridgeCZ) * m.uz;
+          let to = 0;
+          if (Math.abs(det) > 0.05) {
+            const dx = other.ridgeCX - m.ridgeCX;
+            const dz = other.ridgeCZ - m.ridgeCZ;
+            tm = (dz * other.ux - dx * other.uz) / det;
+            to = (m.ux * dz - m.uz * dx) / det;
+          }
+
+          const candidates: { px: number; pz: number; intoX: number; intoZ: number }[] = [
+            { px: other.lx, pz: other.lz, intoX: other.ux, intoZ: other.uz },
+            { px: other.rx, pz: other.rz, intoX: -other.ux, intoZ: -other.uz },
+          ];
+          for (const c of candidates) {
+            const dist = Math.hypot(endX - c.px, endZ - c.pz);
+            const dotOut = outX * c.intoX + outZ * c.intoZ;
+            if (dist < tol && dist < bestDist && Math.abs(dotOut) < 0.18) {
+              const projZ = m.vx * c.intoX + m.vz * c.intoZ;
+              bestStyle = projZ > 0 ? 'turnPosZ' : 'turnNegZ';
+              bestHip = m.w.id < other.w.id;
+              bestJointOffset = dist < 0.16 * minScale ? undefined : tm / m.scale;
+              bestDist = dist;
+            }
+          }
+
+          // 2. T字接続（一方の端が他方の長い屋敷の側面へ90度に突き当たる場合）
+          if (bestStyle === 'free') {
+            const endAtExpected = isLeft ? tm < 0 && Math.abs(tm + m.jointWorld) < tol : tm > 0 && Math.abs(tm - m.jointWorld) < tol;
+            if (endAtExpected && Math.abs(to) < other.halfWorld - 1.35 * other.scale) {
+              const ix = m.ridgeCX + m.ux * tm;
+              const iz = m.ridgeCZ + m.uz * tm;
+              const d = Math.hypot(endX - ix, endZ - iz);
+              if (d < tol && d < bestDist) {
+                bestStyle = 'tee';
+                bestHip = false;
+                bestJointOffset = d < 0.16 * minScale ? undefined : tm / m.scale;
+                bestDist = d;
+              }
+            }
+          }
+        }
+
+        // 3. 180度直結（軒先・棟ラインを揃えて横に延長連結）
+        if (Math.abs(dotAxis) > 0.92) {
+          const flushCandidates: { px: number; pz: number; intoX: number; intoZ: number }[] = [
+            { px: other.flx, pz: other.flz, intoX: other.ux, intoZ: other.uz },
+            { px: other.frx, pz: other.frz, intoX: -other.ux, intoZ: -other.uz },
+          ];
+          for (const c of flushCandidates) {
+            const dist = Math.hypot(flushX - c.px, flushZ - c.pz);
+            const dotOut = outX * c.intoX + outZ * c.intoZ;
+            if (dist < 0.65 * minScale && dotOut > 0.92 && dist < bestDist) {
+              bestStyle = 'flush';
+              bestHip = false;
+              bestJointOffset = undefined;
+              bestDist = dist;
+            }
+          }
+        }
+      }
+
+      if (isLeft) {
+        leftEnd = bestStyle;
+        drawLeftHip = bestHip;
+        leftJointOffset = bestJointOffset;
+      } else {
+        rightEnd = bestStyle;
+        drawRightHip = bestHip;
+        rightJointOffset = bestJointOffset;
+      }
+    };
+
+    resolveEndpoint(true);
+    resolveEndpoint(false);
+
+    result[m.w.id] = { leftEnd, rightEnd, drawLeftHip, drawRightHip, leftJointOffset, rightJointOffset };
+  }
+
+  return result;
+}
+
+function snapBukeYashikiDrag(
+  dragged: GardenObject,
+  rawX: number,
+  rawZ: number,
+  allObjects: GardenObject[]
+): { x: number; z: number; rotY: number; snapPoint: [number, number] | null } {
+  const others = allObjects.filter((o) => o.type === 'bukeYashiki' && o.id !== dragged.id);
+  const baseRotY = dragged.rotation[1];
+  if (others.length === 0) {
+    return { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
+  }
+
+  const dScale = dragged.scale || 1.0;
+  const dHalfLocal = getBukeYashikiLength(dragged) * 0.5;
+  const dJointWorld = (dHalfLocal - 2.05) * dScale;
+  const dHalfWorld = dHalfLocal * dScale;
+  const dAxes = getNamakoAxes(baseRotY);
+  const dRidgeX = rawX + dAxes.vx * (-0.15 * dScale);
+  const dRidgeZ = rawZ + dAxes.vz * (-0.15 * dScale);
+
+  let bestDist = 1.35 * dScale;
+  let bestResult: { x: number; z: number; rotY: number; snapPoint: [number, number] } | null = null;
+
+  const snapAngleToTarget = (curRotY: number, targetRotY: number): number => {
+    const candidates = [
+      targetRotY,
+      targetRotY + Math.PI * 0.5,
+      targetRotY + Math.PI,
+      targetRotY - Math.PI * 0.5,
+    ];
+    let bestA = curRotY;
+    let bestDiff = 0.28; // 約16度以内なら正確な直角・平行へ吸着
+    for (const c of candidates) {
+      const diff = Math.atan2(Math.sin(curRotY - c), Math.cos(curRotY - c));
+      if (Math.abs(diff) < bestDiff) {
+        bestDiff = Math.abs(diff);
+        bestA = c;
+      }
+    }
+    return bestA;
+  };
+
+  for (const other of others) {
+    if (Math.abs(dragged.position[1] - other.position[1]) > 0.35) continue;
+    const oScale = other.scale || 1.0;
+    const oHalfLocal = getBukeYashikiLength(other) * 0.5;
+    const oJointWorld = (oHalfLocal - 2.05) * oScale;
+    const oHalfWorld = oHalfLocal * oScale;
+    const oAxes = getNamakoAxes(other.rotation[1]);
+    const oRidgeX = other.position[0] + oAxes.vx * (-0.15 * oScale);
+    const oRidgeZ = other.position[2] + oAxes.vz * (-0.15 * oScale);
+
+    const snappedRotY = snapAngleToTarget(baseRotY, other.rotation[1]);
+    const sAxes = getNamakoAxes(snappedRotY);
+    const dotAxis = Math.abs(sAxes.ux * oAxes.ux + sAxes.uz * oAxes.uz);
+
+    if (dotAxis < 0.18) {
+      // 直交角度：90度L字コーナー＆T字突き当てスナップ
+      const otherCorners: [number, number][] = [
+        [oRidgeX - oAxes.ux * oJointWorld, oRidgeZ - oAxes.uz * oJointWorld],
+        [oRidgeX + oAxes.ux * oJointWorld, oRidgeZ + oAxes.uz * oJointWorld],
+      ];
+
+      for (const endSign of [-1, 1] as const) {
+        const myJointX = dRidgeX + dAxes.ux * dJointWorld * endSign;
+        const myJointZ = dRidgeZ + dAxes.uz * dJointWorld * endSign;
+
+        // 1. コーナー基準点同士のスナップ（L字型接続）
+        for (const [ox, oz] of otherCorners) {
+          const dist = Math.hypot(myJointX - ox, myJointZ - oz);
+          if (dist < bestDist) {
+            const centerX = ox - sAxes.vx * (-0.15 * dScale) - sAxes.ux * dJointWorld * endSign;
+            const centerZ = oz - sAxes.vz * (-0.15 * dScale) - sAxes.uz * dJointWorld * endSign;
+            bestDist = dist;
+            bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [ox, oz] };
+          }
+        }
+
+        // 2. T字接続スナップ（相手の棟ラインへ垂直に吸着）
+        const dx = myJointX - oRidgeX;
+        const dz = myJointZ - oRidgeZ;
+        const t = dx * oAxes.ux + dz * oAxes.uz;
+        const perpDist = Math.abs(dx * oAxes.vx + dz * oAxes.vz);
+        if (Math.abs(t) < oHalfWorld - 1.35 * oScale && perpDist < 1.05 * dScale && perpDist < bestDist) {
+          const targetPtX = oRidgeX + oAxes.ux * t;
+          const targetPtZ = oRidgeZ + oAxes.uz * t;
+          const centerX = targetPtX - sAxes.vx * (-0.15 * dScale) - sAxes.ux * dJointWorld * endSign;
+          const centerZ = targetPtZ - sAxes.vz * (-0.15 * dScale) - sAxes.uz * dJointWorld * endSign;
+          bestDist = perpDist;
+          bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [targetPtX, targetPtZ] };
+        }
+      }
+    } else if (dotAxis > 0.92) {
+      // 平行角度：180度端面直結スナップ
+      const otherFlushEnds: [number, number][] = [
+        [oRidgeX - oAxes.ux * oHalfWorld, oRidgeZ - oAxes.uz * oHalfWorld],
+        [oRidgeX + oAxes.ux * oHalfWorld, oRidgeZ + oAxes.uz * oHalfWorld],
+      ];
+      for (const endSign of [-1, 1] as const) {
+        const myFlushX = dRidgeX + dAxes.ux * dHalfWorld * endSign;
+        const myFlushZ = dRidgeZ + dAxes.uz * dHalfWorld * endSign;
+        for (const [ox, oz] of otherFlushEnds) {
+          const dist = Math.hypot(myFlushX - ox, myFlushZ - oz);
+          if (dist < 0.95 * dScale && dist < bestDist) {
+            const centerX = ox - sAxes.vx * (-0.15 * dScale) - sAxes.ux * dHalfWorld * endSign;
+            const centerZ = oz - sAxes.vz * (-0.15 * dScale) - sAxes.uz * dHalfWorld * endSign;
+            bestDist = dist;
+            bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [ox, oz] };
+          }
+        }
+      }
+    }
+  }
+
+  return bestResult ?? { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
+}
+
 // === キャラクター・馬の自律移動シミュレーション＆3D経路可視化 ===
 interface ActorRuntimeState {
   x: number;
@@ -2840,7 +3191,33 @@ const GROUND_STORAGE_KEY = 'solid_garden_ground';
 const DEFAULT_PRESET_STORAGE_KEY = 'solid_garden_default_preset';
 const LAST_CAMERA_STORAGE_KEY = 'solid_garden_last_camera';
 const START_CAMERA_STORAGE_KEY = 'solid_garden_start_camera';
+const START_CAMERA_BOOKMARKS_STORAGE_KEY = 'solid_garden_camera_bookmarks';
+const ACTIVE_CAMERA_BOOKMARK_STORAGE_KEY = 'solid_garden_active_camera_bookmark';
 const CAMERA_STARTUP_MODE_STORAGE_KEY = 'solid_garden_camera_startup_mode';
+const MAX_CAMERA_BOOKMARKS = 15;
+const MAX_PATTERNS = 5;
+
+interface CameraBookmark {
+  id: string;
+  name: string;
+  pose: CameraPose;
+}
+
+interface GardenPattern {
+  id: string;
+  name: string;
+  objects: GardenObject[];
+  groundConfig: GroundConfig;
+  groundTiles: Record<string, GroundTile>;
+  backdropTone: number;
+  timeOfDay: 'day' | 'evening' | 'night';
+  wallColor: string;
+  showWall: boolean;
+  cameraBookmarks: CameraBookmark[];
+  activeBookmarkId: string | null;
+  cameraStartupMode: CameraStartupMode;
+  lastCamera?: CameraPose | null;
+}
 
 interface GardenPresetPayload {
   version?: number;
@@ -2853,6 +3230,11 @@ interface GardenPresetPayload {
   wallColor?: string;
   showWall?: boolean;
   camera?: CameraPose;
+  cameraBookmarks?: CameraBookmark[];
+  activeBookmarkId?: string | null;
+  cameraStartupMode?: CameraStartupMode;
+  patterns?: GardenPattern[];
+  activePatternId?: string;
 }
 
 // 組み込み済みの既定庭園データ（リミックス先・新規アカウントでも自動適用）
@@ -2891,7 +3273,7 @@ function sanitizeCameraPose(raw: unknown): CameraPose | null {
 
 function loadCameraPoseFromStorage(key: string): CameraPose | null {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = safeLocalStorageGet(key);
     if (!raw) return null;
     return sanitizeCameraPose(JSON.parse(raw));
   } catch {
@@ -2899,27 +3281,120 @@ function loadCameraPoseFromStorage(key: string): CameraPose | null {
   }
 }
 
-function resolveInitialCameraState(): {
-  startupMode: CameraStartupMode;
-  savedStartCamera: CameraPose | null;
-  initialPose: CameraPose | null;
+function sanitizeCameraBookmarkArray(raw: unknown): CameraBookmark[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const result: CameraBookmark[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const pose = sanitizeCameraPose(rec.pose);
+    if (!pose) continue;
+    let id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `cam-${result.length + 1}`;
+    while (seenIds.has(id)) {
+      id = `cam-${Math.random().toString(36).slice(2, 8)}`;
+    }
+    seenIds.add(id);
+    const name =
+      typeof rec.name === 'string' && rec.name.trim()
+        ? rec.name.trim().slice(0, 24)
+        : `視点 ${result.length + 1}`;
+    result.push({ id, name, pose });
+    if (result.length >= MAX_CAMERA_BOOKMARKS) break;
+  }
+  return result;
+}
+
+function cloneGardenObjects(list: GardenObject[]): GardenObject[] {
+  return list.map((o) => ({
+    ...o,
+    position: [o.position[0], o.position[1], o.position[2]],
+    rotation: [o.rotation[0], o.rotation[1], o.rotation[2]],
+    ...(o.motion
+      ? {
+          motion: {
+            ...o.motion,
+            waypoints: o.motion.waypoints.map(([x, z]) => [x, z] as [number, number]),
+          },
+        }
+      : {}),
+  }));
+}
+
+function cloneGroundTilesMap(tiles: Record<string, GroundTile>): Record<string, GroundTile> {
+  const out: Record<string, GroundTile> = {};
+  for (const [k, v] of Object.entries(tiles)) {
+    out[k] = { ...v };
+  }
+  return out;
+}
+
+function cloneCameraBookmarksList(list: CameraBookmark[]): CameraBookmark[] {
+  return list.map((bm) => ({
+    id: bm.id,
+    name: bm.name,
+    pose: {
+      pos: [bm.pose.pos[0], bm.pose.pos[1], bm.pose.pos[2]],
+      target: [bm.pose.target[0], bm.pose.target[1], bm.pose.target[2]],
+      ...(bm.pose.viewMode ? { viewMode: bm.pose.viewMode } : {}),
+    },
+  }));
+}
+
+function loadCameraBookmarksFromStorage(lang: AppLang): {
+  bookmarks: CameraBookmark[];
+  activeId: string | null;
 } {
-  const savedStartCamera = loadCameraPoseFromStorage(START_CAMERA_STORAGE_KEY);
-  const lastCamera = loadCameraPoseFromStorage(LAST_CAMERA_STORAGE_KEY);
-  let startupMode: CameraStartupMode = 'last';
   try {
-    const savedMode = localStorage.getItem(CAMERA_STARTUP_MODE_STORAGE_KEY);
-    if (savedMode === 'custom' && savedStartCamera) {
-      startupMode = 'custom';
+    const rawList = safeLocalStorageGet(START_CAMERA_BOOKMARKS_STORAGE_KEY);
+    if (rawList !== null) {
+      const bookmarks = sanitizeCameraBookmarkArray(JSON.parse(rawList));
+      const storedActive = safeLocalStorageGet(ACTIVE_CAMERA_BOOKMARK_STORAGE_KEY);
+      const activeId =
+        storedActive && bookmarks.some((b) => b.id === storedActive)
+          ? storedActive
+          : bookmarks[0]?.id ?? null;
+      return { bookmarks, activeId };
+    }
+    // 旧バージョンの単一保存視点からの自動引き継ぎ
+    const legacyPose = loadCameraPoseFromStorage(START_CAMERA_STORAGE_KEY);
+    if (legacyPose) {
+      const migrated: CameraBookmark = {
+        id: 'cam-1',
+        name: UI_TEXT[lang].hud.defaultViewName(1),
+        pose: legacyPose,
+      };
+      safeLocalStorageSet(START_CAMERA_BOOKMARKS_STORAGE_KEY, JSON.stringify([migrated]));
+      safeLocalStorageSet(ACTIVE_CAMERA_BOOKMARK_STORAGE_KEY, migrated.id);
+      safeLocalStorageRemove(START_CAMERA_STORAGE_KEY);
+      return { bookmarks: [migrated], activeId: migrated.id };
     }
   } catch {
     // ignore storage access issues
   }
+  return { bookmarks: [], activeId: null };
+}
+
+function resolveInitialCameraState(): {
+  startupMode: CameraStartupMode;
+  bookmarks: CameraBookmark[];
+  activeBookmarkId: string | null;
+  initialPose: CameraPose | null;
+} {
+  const initialLang = loadInitialLang();
+  const { bookmarks, activeId } = loadCameraBookmarksFromStorage(initialLang);
+  const activeBookmark = bookmarks.find((b) => b.id === activeId) ?? bookmarks[0] ?? null;
+  const lastCamera = loadCameraPoseFromStorage(LAST_CAMERA_STORAGE_KEY);
+  let startupMode: CameraStartupMode = 'last';
+  const savedMode = safeLocalStorageGet(CAMERA_STARTUP_MODE_STORAGE_KEY);
+  if (savedMode === 'custom' && activeBookmark) {
+    startupMode = 'custom';
+  }
   const initialPose =
-    startupMode === 'custom' && savedStartCamera
-      ? savedStartCamera
-      : lastCamera ?? savedStartCamera ?? null;
-  return { startupMode, savedStartCamera, initialPose };
+    startupMode === 'custom' && activeBookmark
+      ? activeBookmark.pose
+      : lastCamera ?? activeBookmark?.pose ?? null;
+  return { startupMode, bookmarks, activeBookmarkId: activeBookmark?.id ?? null, initialPose };
 }
 
 function sanitizeGroundConfig(raw: unknown, fallback: GroundConfig = DEFAULT_GROUND_CONFIG): GroundConfig {
@@ -3030,6 +3505,22 @@ function parsePresetPayload(raw: unknown): GardenPresetPayload | null {
       : undefined;
   const showWall = objRec && typeof objRec.showWall === 'boolean' ? objRec.showWall : undefined;
   const camera = objRec && 'camera' in objRec ? sanitizeCameraPose(objRec.camera) ?? undefined : undefined;
+  const cameraBookmarks =
+    objRec && Array.isArray(objRec.cameraBookmarks)
+      ? sanitizeCameraBookmarkArray(objRec.cameraBookmarks)
+      : undefined;
+  const activeBookmarkId =
+    cameraBookmarks && cameraBookmarks.length > 0 && objRec && typeof objRec.activeBookmarkId === 'string'
+      ? cameraBookmarks.some((b) => b.id === objRec.activeBookmarkId)
+        ? objRec.activeBookmarkId
+        : cameraBookmarks[0].id
+      : cameraBookmarks && cameraBookmarks.length > 0
+        ? cameraBookmarks[0].id
+        : undefined;
+  const cameraStartupMode: CameraStartupMode | undefined =
+    objRec && (objRec.cameraStartupMode === 'last' || objRec.cameraStartupMode === 'custom')
+      ? objRec.cameraStartupMode
+      : undefined;
 
   return {
     objects,
@@ -3040,12 +3531,82 @@ function parsePresetPayload(raw: unknown): GardenPresetPayload | null {
     wallColor,
     showWall,
     ...(camera ? { camera } : {}),
+    ...(cameraBookmarks && cameraBookmarks.length > 0 ? { cameraBookmarks } : {}),
+    ...(activeBookmarkId ? { activeBookmarkId } : {}),
+    ...(cameraStartupMode ? { cameraStartupMode } : {}),
   };
+}
+
+function sanitizePatternArray(raw: unknown, fallbackLang: AppLang): GardenPattern[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const result: GardenPattern[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (!Array.isArray(rec.objects)) continue;
+    const objects = sanitizeGardenObjectArray(rec.objects);
+    const groundConfig =
+      'groundConfig' in rec
+        ? sanitizeGroundConfig(rec.groundConfig, DEFAULT_GROUND_CONFIG)
+        : { ...DEFAULT_GROUND_CONFIG };
+    const groundTiles = 'groundTiles' in rec ? sanitizeGroundTiles(rec.groundTiles) : {};
+    const backdropTone =
+      typeof rec.backdropTone === 'number' && Number.isFinite(rec.backdropTone)
+        ? Math.round(clampNum(rec.backdropTone, 0, 100, DEFAULT_BACKDROP_TONE))
+        : DEFAULT_BACKDROP_TONE;
+    const timeOfDay: 'day' | 'evening' | 'night' =
+      rec.timeOfDay === 'evening' || rec.timeOfDay === 'night' ? rec.timeOfDay : 'day';
+    const wallColor =
+      typeof rec.wallColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(rec.wallColor)
+        ? rec.wallColor
+        : '#87cefa';
+    const showWall = typeof rec.showWall === 'boolean' ? rec.showWall : true;
+    const cameraBookmarks = Array.isArray(rec.cameraBookmarks)
+      ? sanitizeCameraBookmarkArray(rec.cameraBookmarks)
+      : [];
+    const activeBookmarkId =
+      cameraBookmarks.length > 0 && typeof rec.activeBookmarkId === 'string'
+        ? cameraBookmarks.some((b) => b.id === rec.activeBookmarkId)
+          ? rec.activeBookmarkId
+          : cameraBookmarks[0].id
+        : cameraBookmarks[0]?.id ?? null;
+    const cameraStartupMode: CameraStartupMode =
+      rec.cameraStartupMode === 'custom' && activeBookmarkId ? 'custom' : 'last';
+    const lastCamera = 'lastCamera' in rec ? sanitizeCameraPose(rec.lastCamera) : null;
+    let id =
+      typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `pat-${result.length + 1}`;
+    while (seenIds.has(id)) {
+      id = `pat-${Math.random().toString(36).slice(2, 8)}`;
+    }
+    seenIds.add(id);
+    const name =
+      typeof rec.name === 'string' && rec.name.trim()
+        ? rec.name.trim().slice(0, 20)
+        : UI_TEXT[fallbackLang].patterns.defaultPatternName(result.length + 1);
+    result.push({
+      id,
+      name,
+      objects,
+      groundConfig,
+      groundTiles,
+      backdropTone,
+      timeOfDay,
+      wallColor,
+      showWall,
+      cameraBookmarks,
+      activeBookmarkId,
+      cameraStartupMode,
+      ...(lastCamera ? { lastCamera } : {}),
+    });
+    if (result.length >= MAX_PATTERNS) break;
+  }
+  return result;
 }
 
 function getSavedDefaultPresetPayload(): GardenPresetPayload | null {
   try {
-    const rawSaved = localStorage.getItem(DEFAULT_PRESET_STORAGE_KEY);
+    const rawSaved = safeLocalStorageGet(DEFAULT_PRESET_STORAGE_KEY);
     if (rawSaved) {
       const parsed = parsePresetPayload(JSON.parse(rawSaved));
       if (parsed) return parsed;
@@ -3058,7 +3619,7 @@ function getSavedDefaultPresetPayload(): GardenPresetPayload | null {
 
 function loadInitialObjects(): GardenObject[] {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = safeLocalStorageGet(STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed)) {
@@ -3072,12 +3633,7 @@ function loadInitialObjects(): GardenObject[] {
 }
 
 function loadInitialSnapshot(): SceneSnapshot {
-  let hasStoredObjectsKey = false;
-  try {
-    hasStoredObjectsKey = localStorage.getItem(STORAGE_KEY) !== null;
-  } catch {
-    hasStoredObjectsKey = false;
-  }
+  const hasStoredObjectsKey = safeLocalStorageGet(STORAGE_KEY) !== null;
 
   if (!hasStoredObjectsKey) {
     const preset = getSavedDefaultPresetPayload();
@@ -3101,7 +3657,7 @@ function loadInitialSnapshot(): SceneSnapshot {
   let backdropTone = DEFAULT_BACKDROP_TONE;
 
   try {
-    const savedGround = localStorage.getItem(GROUND_STORAGE_KEY);
+    const savedGround = safeLocalStorageGet(GROUND_STORAGE_KEY);
     if (savedGround) {
       const parsed = JSON.parse(savedGround);
       if (parsed && typeof parsed === 'object') {
@@ -3114,7 +3670,7 @@ function loadInitialSnapshot(): SceneSnapshot {
     }
     // すでに配置されている現在データを初回ロード時に自動でデフォルト登録して保護する
     if (
-      !localStorage.getItem(DEFAULT_PRESET_STORAGE_KEY) &&
+      !safeLocalStorageGet(DEFAULT_PRESET_STORAGE_KEY) &&
       (objects.length > 0 || Object.keys(groundTiles).length > 0)
     ) {
       const autoPreset: GardenPresetPayload = {
@@ -3128,7 +3684,7 @@ function loadInitialSnapshot(): SceneSnapshot {
         wallColor: '#87cefa',
         showWall: true,
       };
-      localStorage.setItem(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(autoPreset));
+      safeLocalStorageSet(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(autoPreset));
     }
   } catch {
     // ignore invalid localStorage
@@ -3139,14 +3695,14 @@ function loadInitialSnapshot(): SceneSnapshot {
 
 function loadInitialBackdropTone(): number {
   try {
-    const hasStoredObjectsKey = localStorage.getItem(STORAGE_KEY) !== null;
+    const hasStoredObjectsKey = safeLocalStorageGet(STORAGE_KEY) !== null;
     if (!hasStoredObjectsKey) {
       const preset = getSavedDefaultPresetPayload();
       if (preset && typeof preset.backdropTone === 'number') {
         return preset.backdropTone;
       }
     }
-    const savedGround = localStorage.getItem(GROUND_STORAGE_KEY);
+    const savedGround = safeLocalStorageGet(GROUND_STORAGE_KEY);
     if (savedGround) {
       const parsed = JSON.parse(savedGround);
       if (parsed && typeof parsed === 'object' && 'backdropTone' in parsed) {
@@ -3202,10 +3758,13 @@ function applyGroundBrushAt(
 
 export default function App() {
   const initialCameraBootstrap = useMemo(() => resolveInitialCameraState(), []);
+  const initialBootSnapshot = useMemo(() => loadInitialSnapshot(), []);
+  const initialBootBackdrop = useMemo(() => loadInitialBackdropTone(), []);
+  const initialBootLang = useMemo(() => loadInitialLang(), []);
 
   const [history, dispatchHistory] = useReducer(historyReducer, undefined, () => ({
     past: [],
-    present: loadInitialSnapshot(),
+    present: initialBootSnapshot,
     future: [],
   }));
   const present = history.present;
@@ -3234,13 +3793,46 @@ export default function App() {
   const [continuousMode, setContinuousMode] = useState<boolean>(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() => initialCameraBootstrap.initialPose?.viewMode ?? '3d');
   const [presetTrigger, setPresetTrigger] = useState<number>(0);
+  const [snapTrigger, setSnapTrigger] = useState<number>(0);
   const [cameraStartupMode, setCameraStartupMode] = useState<CameraStartupMode>(
     () => initialCameraBootstrap.startupMode
   );
-  const [savedStartCamera, setSavedStartCamera] = useState<CameraPose | null>(
-    () => initialCameraBootstrap.savedStartCamera
+  const [cameraBookmarks, setCameraBookmarks] = useState<CameraBookmark[]>(
+    () => initialCameraBootstrap.bookmarks
   );
+  const [activeBookmarkId, setActiveBookmarkId] = useState<string | null>(
+    () => initialCameraBootstrap.activeBookmarkId
+  );
+  const [renamingBookmarkId, setRenamingBookmarkId] = useState<string | null>(null);
+  const [renameBookmarkDraft, setRenameBookmarkDraft] = useState<string>('');
   const [startViewBarOpen, setStartViewBarOpen] = useState<boolean>(false);
+  const [viewDropdownOpen, setViewDropdownOpen] = useState<boolean>(false);
+  const [viewDropdownPos, setViewDropdownPos] = useState<{ top: number; left: number } | null>(null);
+  const [pendingDeleteBookmarkId, setPendingDeleteBookmarkId] = useState<string | null>(null);
+  const viewDropdownTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const viewDropdownMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [patterns, setPatterns] = useState<GardenPattern[]>(() => [
+    {
+      id: 'pat-1',
+      name: UI_TEXT[initialBootLang].patterns.defaultPatternName(1),
+      objects: initialBootSnapshot.objects,
+      groundConfig: initialBootSnapshot.groundConfig,
+      groundTiles: initialBootSnapshot.groundTiles,
+      backdropTone: initialBootBackdrop,
+      timeOfDay: 'day',
+      wallColor: '#87cefa',
+      showWall: true,
+      cameraBookmarks: initialCameraBootstrap.bookmarks,
+      activeBookmarkId: initialCameraBootstrap.activeBookmarkId,
+      cameraStartupMode: initialCameraBootstrap.startupMode,
+      ...(initialCameraBootstrap.initialPose ? { lastCamera: initialCameraBootstrap.initialPose } : {}),
+    },
+  ]);
+  const [activePatternId, setActivePatternId] = useState<string>('pat-1');
+  const [renamingPatternId, setRenamingPatternId] = useState<string | null>(null);
+  const [renamePatternDraft, setRenamePatternDraft] = useState<string>('');
+  const [pendingDeletePatternId, setPendingDeletePatternId] = useState<string | null>(null);
 
   const [sidebarPos, setSidebarPos] = useState<'right' | 'left'>('right');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('objects');
@@ -3252,17 +3844,21 @@ export default function App() {
   const [timeOfDay, setTimeOfDay] = useState<'day' | 'evening' | 'night'>('day');
   const [wallColor, setWallColor] = useState<string>('#87cefa');
   const [showWall, setShowWall] = useState<boolean>(true);
-  const [backdropTone, setBackdropTone] = useState<number>(() => loadInitialBackdropTone());
+  const [backdropTone, setBackdropTone] = useState<number>(initialBootBackdrop);
   const [snapCornerPoint, setSnapCornerPoint] = useState<[number, number] | null>(null);
   const [dataMessage, setDataMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [exportDirHandle, setExportDirHandle] = useState<FileSystemDirectoryHandle | null>(null);
+  const [exportingJson, setExportingJson] = useState<boolean>(false);
+  const [exportFolderMenuOpen, setExportFolderMenuOpen] = useState<boolean>(false);
+  const [exportFolderMenuPos, setExportFolderMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const isExportingRef = useRef<boolean>(false);
+  const lastExportFileHandleRef = useRef<FileSystemFileHandle | null>(null);
+  const exportFolderBtnRef = useRef<HTMLButtonElement | null>(null);
+  const exportFolderMenuRef = useRef<HTMLDivElement | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<'allClear' | 'newProject' | 'loadDefault' | null>(null);
   const [hasSavedDefault, setHasSavedDefault] = useState<boolean>(() => {
     if (getBuiltinDefaultGarden() !== null) return true;
-    try {
-      return Boolean(localStorage.getItem(DEFAULT_PRESET_STORAGE_KEY));
-    } catch {
-      return false;
-    }
+    return Boolean(safeLocalStorageGet(DEFAULT_PRESET_STORAGE_KEY));
   });
 
   const [studioMode, setStudioMode] = useState<StudioMode>('edit');
@@ -3322,11 +3918,19 @@ export default function App() {
   const actorBodyRefs = useRef<Map<string, THREE.Group>>(new Map());
   const cameraRef = useRef<THREE.Camera | null>(null);
   const pendingCameraGoalRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
+  const snapCameraGoalRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
+  const activeLiveCameraRef = useRef<CameraPose | null>(
+    initialCameraBootstrap.initialPose ?? { ...CAMERA_PRESETS['3d'], viewMode: '3d' }
+  );
   const getCurrentCameraPoseRef = useRef<(() => CameraPose | null) | null>(null);
   const cameraSaveTimerRef = useRef<number | null>(null);
   const canAutoSaveCamera = studioMode === 'edit' || showcaseCameraMode === 'fixed';
   const canAutoSaveCameraRef = useRef<boolean>(canAutoSaveCamera);
   canAutoSaveCameraRef.current = canAutoSaveCamera;
+  const patternHistoriesRef = useRef<Map<string, HistoryState>>(new Map());
+  const hasHydratedPatternsRef = useRef<boolean>(false);
+  const touchedBeforeHydrateRef = useRef<boolean>(false);
+  const idbDefaultPresetRef = useRef<GardenPresetPayload | null>(null);
   const detectHeightRef = useRef<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>(() => 0);
   const paletteDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const gestureSnapshotRef = useRef<SceneSnapshot | null>(null);
@@ -3407,6 +4011,7 @@ export default function App() {
   }, [droneConfig.followActorId, actorIdSet, selectedActor, actorObjects]);
 
   const namakoCornerMap = useMemo(() => computeNamakoCornerMap(objects), [objects]);
+  const bukeYashikiCornerMap = useMemo(() => computeBukeYashikiCornerMap(objects), [objects]);
 
   const groundTileCount = useMemo(() => Object.keys(groundTiles).length, [groundTiles]);
 
@@ -3620,27 +4225,186 @@ export default function App() {
     groundMaterial.needsUpdate = true;
   }, [groundMaterial, groundConfig.color, groundConfig.brightness]);
 
-  // localStorage への自動保存
+  // アクティブパターンの現在スナップショット構築（配置・地面・環境・個別視点・ライブカメラ一式）
+  const buildLivePatternSnapshot = useCallback(
+    (base?: GardenPattern): GardenPattern => {
+      const curPose =
+        getCurrentCameraPoseRef.current?.() ?? activeLiveCameraRef.current ?? base?.lastCamera ?? null;
+      return {
+        id: base?.id ?? activePatternId,
+        name: base?.name ?? UI_TEXT[langRef.current].patterns.defaultPatternName(1),
+        objects: cloneGardenObjects(objects),
+        groundConfig: { ...groundConfig },
+        groundTiles: cloneGroundTilesMap(groundTiles),
+        backdropTone,
+        timeOfDay,
+        wallColor,
+        showWall,
+        cameraBookmarks: cloneCameraBookmarksList(cameraBookmarks),
+        activeBookmarkId,
+        cameraStartupMode,
+        ...(curPose ? { lastCamera: curPose } : {}),
+      };
+    },
+    [
+      activePatternId,
+      objects,
+      groundConfig,
+      groundTiles,
+      backdropTone,
+      timeOfDay,
+      wallColor,
+      showWall,
+      cameraBookmarks,
+      activeBookmarkId,
+      cameraStartupMode,
+    ]
+  );
+
+  // ユーザーが初回IndexedDB読み込み前に操作したかを記録
+  useEffect(() => {
+    if (history.past.length > 0) {
+      touchedBeforeHydrateRef.current = true;
+    }
+  }, [history.past.length]);
+
+  // 初回マウント時に IndexedDB から複数パターン・デフォルトプリセットを非同期復元
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [storedWorkspace, storedDefaultRaw, storedExportDir, storedExportFile] = await Promise.all([
+          loadPatternsFromIndexedDb<unknown>(),
+          loadDefaultPresetFromIndexedDb(),
+          loadExportDirHandleFromIndexedDb(),
+          loadExportFileHandleFromIndexedDb(),
+        ]);
+        if (cancelled) return;
+
+        if (storedExportDir) {
+          setExportDirHandle(storedExportDir);
+        }
+        if (storedExportFile) {
+          lastExportFileHandleRef.current = storedExportFile;
+        }
+
+        if (storedDefaultRaw) {
+          const parsedDefault = parsePresetPayload(storedDefaultRaw);
+          if (parsedDefault) {
+            idbDefaultPresetRef.current = parsedDefault;
+            setHasSavedDefault(true);
+          }
+        }
+
+        if (storedWorkspace && !touchedBeforeHydrateRef.current) {
+          const sanitized = sanitizePatternArray(storedWorkspace.patterns, langRef.current);
+          if (sanitized.length > 0) {
+            const target =
+              sanitized.find((p) => p.id === storedWorkspace.activePatternId) ?? sanitized[0];
+            setPatterns(sanitized);
+            setActivePatternId(target.id);
+            dispatchHistory({
+              type: 'REPLACE_HISTORY',
+              history: {
+                past: [],
+                present: {
+                  objects: cloneGardenObjects(target.objects),
+                  groundConfig: { ...target.groundConfig },
+                  groundTiles: cloneGroundTilesMap(target.groundTiles),
+                },
+                future: [],
+              },
+            });
+            setBackdropTone(target.backdropTone);
+            setTimeOfDay(target.timeOfDay);
+            setWallColor(target.wallColor);
+            setShowWall(target.showWall);
+            setCameraBookmarks(cloneCameraBookmarksList(target.cameraBookmarks));
+            setActiveBookmarkId(target.activeBookmarkId);
+            setCameraStartupMode(target.cameraStartupMode);
+
+            const targetBookmark =
+              target.cameraBookmarks.find((b) => b.id === target.activeBookmarkId) ??
+              target.cameraBookmarks[0] ??
+              null;
+            const desiredPose =
+              target.cameraStartupMode === 'custom' && targetBookmark
+                ? targetBookmark.pose
+                : target.lastCamera ?? targetBookmark?.pose ?? null;
+            const initPose = initialCameraBootstrap.initialPose;
+            const poseChanged =
+              desiredPose &&
+              (!initPose ||
+                Math.abs(desiredPose.pos[0] - initPose.pos[0]) > 0.05 ||
+                Math.abs(desiredPose.pos[1] - initPose.pos[1]) > 0.05 ||
+                Math.abs(desiredPose.pos[2] - initPose.pos[2]) > 0.05 ||
+                Math.abs(desiredPose.target[0] - initPose.target[0]) > 0.05 ||
+                Math.abs(desiredPose.target[1] - initPose.target[1]) > 0.05 ||
+                Math.abs(desiredPose.target[2] - initPose.target[2]) > 0.05);
+            if (poseChanged && desiredPose) {
+              activeLiveCameraRef.current = desiredPose;
+              pendingCameraGoalRef.current = null;
+              snapCameraGoalRef.current = { pos: desiredPose.pos, target: desiredPose.target };
+              if (
+                desiredPose.viewMode &&
+                (desiredPose.viewMode === 'top' ||
+                  desiredPose.viewMode === '3d' ||
+                  desiredPose.viewMode === 'street')
+              ) {
+                setViewMode(desiredPose.viewMode);
+              }
+              setSnapTrigger((c) => c + 1);
+            } else if (desiredPose) {
+              activeLiveCameraRef.current = desiredPose;
+            }
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          hasHydratedPatternsRef.current = true;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCameraBootstrap]);
+
+  // IndexedDB（全パターン本体）＋ localStorage（アクティブ1件の軽量キャッシュ・容量超過時は無害にスキップ）へ自動保存
   useEffect(() => {
     const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(objects));
-        localStorage.setItem(GROUND_STORAGE_KEY, JSON.stringify({ groundConfig, groundTiles, backdropTone }));
-      } catch (e) {
-        console.warn('Failed to save to localStorage', e);
+      safeLocalStorageSet(STORAGE_KEY, JSON.stringify(objects));
+      safeLocalStorageSet(GROUND_STORAGE_KEY, JSON.stringify({ groundConfig, groundTiles, backdropTone }));
+
+      if (hasHydratedPatternsRef.current) {
+        const nextPatterns = patterns.map((p) =>
+          p.id === activePatternId ? buildLivePatternSnapshot(p) : p
+        );
+        void savePatternsToIndexedDb(nextPatterns, activePatternId);
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [objects, groundConfig, groundTiles, backdropTone]);
+  }, [
+    objects,
+    groundConfig,
+    groundTiles,
+    backdropTone,
+    timeOfDay,
+    wallColor,
+    showWall,
+    cameraBookmarks,
+    activeBookmarkId,
+    cameraStartupMode,
+    patterns,
+    activePatternId,
+    buildLivePatternSnapshot,
+  ]);
 
   // カメラ視点の自動保存・開始視点登録・呼出
   const persistLastCameraPose = useCallback((pose: CameraPose | null) => {
     if (!pose) return;
-    try {
-      localStorage.setItem(LAST_CAMERA_STORAGE_KEY, JSON.stringify(pose));
-    } catch {
-      // ignore storage access issues
-    }
+    activeLiveCameraRef.current = pose;
+    safeLocalStorageSet(LAST_CAMERA_STORAGE_KEY, JSON.stringify(pose));
   }, []);
 
   const commitLastCameraNow = useCallback(() => {
@@ -3651,7 +4415,15 @@ export default function App() {
     if (!canAutoSaveCameraRef.current) return;
     const pose = getCurrentCameraPoseRef.current?.() ?? null;
     persistLastCameraPose(pose);
-  }, [persistLastCameraPose]);
+    if (hasHydratedPatternsRef.current) {
+      const nextPatterns = patterns.map((p) =>
+        p.id === activePatternId
+          ? { ...buildLivePatternSnapshot(p), ...(pose ? { lastCamera: pose } : {}) }
+          : p
+      );
+      void savePatternsToIndexedDb(nextPatterns, activePatternId);
+    }
+  }, [persistLastCameraPose, patterns, activePatternId, buildLivePatternSnapshot]);
 
   const scheduleLastCameraSave = useCallback(() => {
     if (cameraSaveTimerRef.current !== null) {
@@ -3662,8 +4434,16 @@ export default function App() {
       if (!canAutoSaveCameraRef.current) return;
       const pose = getCurrentCameraPoseRef.current?.() ?? null;
       persistLastCameraPose(pose);
+      if (hasHydratedPatternsRef.current && pose) {
+        const nextPatterns = patterns.map((p) =>
+          p.id === activePatternId
+            ? { ...buildLivePatternSnapshot(p), lastCamera: pose }
+            : p
+        );
+        void savePatternsToIndexedDb(nextPatterns, activePatternId);
+      }
     }, 300);
-  }, [persistLastCameraPose]);
+  }, [persistLastCameraPose, patterns, activePatternId, buildLivePatternSnapshot]);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -3681,6 +4461,20 @@ export default function App() {
     };
   }, [commitLastCameraNow]);
 
+  const activeBookmark = useMemo(
+    () => cameraBookmarks.find((b) => b.id === activeBookmarkId) ?? cameraBookmarks[0] ?? null,
+    [cameraBookmarks, activeBookmarkId]
+  );
+
+  const persistCameraBookmarks = useCallback((nextBookmarks: CameraBookmark[], nextActiveId: string | null) => {
+    safeLocalStorageSet(START_CAMERA_BOOKMARKS_STORAGE_KEY, JSON.stringify(nextBookmarks));
+    if (nextActiveId) {
+      safeLocalStorageSet(ACTIVE_CAMERA_BOOKMARK_STORAGE_KEY, nextActiveId);
+    } else {
+      safeLocalStorageRemove(ACTIVE_CAMERA_BOOKMARK_STORAGE_KEY);
+    }
+  }, []);
+
   const jumpToCameraPose = useCallback((pose: CameraPose) => {
     pendingCameraGoalRef.current = { pos: pose.pos, target: pose.target };
     if (pose.viewMode && (pose.viewMode === 'top' || pose.viewMode === '3d' || pose.viewMode === 'street')) {
@@ -3689,42 +4483,470 @@ export default function App() {
     setPresetTrigger((c) => c + 1);
   }, []);
 
-  const saveCurrentAsStartCamera = useCallback(() => {
+  const selectCameraBookmark = useCallback(
+    (bookmarkId: string) => {
+      const target = cameraBookmarks.find((b) => b.id === bookmarkId);
+      if (!target) return;
+      setActiveBookmarkId(target.id);
+      setRenamingBookmarkId(null);
+      persistCameraBookmarks(cameraBookmarks, target.id);
+      jumpToCameraPose(target.pose);
+    },
+    [cameraBookmarks, persistCameraBookmarks, jumpToCameraPose]
+  );
+
+  const addCameraBookmark = useCallback(() => {
     const pose = getCurrentCameraPoseRef.current?.() ?? null;
     if (!pose) return;
-    try {
-      localStorage.setItem(START_CAMERA_STORAGE_KEY, JSON.stringify(pose));
-      localStorage.setItem(CAMERA_STARTUP_MODE_STORAGE_KEY, 'custom');
-    } catch {
-      // ignore storage access issues
+    if (cameraBookmarks.length >= MAX_CAMERA_BOOKMARKS) {
+      setDataMessage({
+        type: 'error',
+        text: UI_TEXT[langRef.current].msg.startViewLimitReached(MAX_CAMERA_BOOKMARKS),
+      });
+      return;
     }
-    setSavedStartCamera(pose);
-    setCameraStartupMode('custom');
+    const existingNames = new Set(cameraBookmarks.map((b) => b.name));
+    const defaultPrefixRegex = /^(?:視点|View)\s+(\d+)$/i;
+    let maxNum = 0;
+    for (const b of cameraBookmarks) {
+      const m = b.name.trim().match(defaultPrefixRegex);
+      if (m) {
+        const parsed = Number(m[1]);
+        if (Number.isFinite(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
+    }
+    let num = maxNum + 1;
+    let candidateName = UI_TEXT[langRef.current].hud.defaultViewName(num);
+    while (existingNames.has(candidateName)) {
+      num += 1;
+      candidateName = UI_TEXT[langRef.current].hud.defaultViewName(num);
+    }
+    const nextBookmark: CameraBookmark = {
+      id: `cam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: candidateName,
+      pose,
+    };
+    const nextList = [...cameraBookmarks, nextBookmark];
+    setCameraBookmarks(nextList);
+    setActiveBookmarkId(nextBookmark.id);
+    setRenamingBookmarkId(null);
+    setPendingDeleteBookmarkId(null);
+    persistCameraBookmarks(nextList, nextBookmark.id);
     persistLastCameraPose(pose);
-    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.startViewSaved });
-  }, [persistLastCameraPose]);
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.startViewAdded(candidateName) });
+  }, [cameraBookmarks, persistCameraBookmarks, persistLastCameraPose]);
+
+  const overwriteActiveBookmark = useCallback(() => {
+    if (!activeBookmark) {
+      addCameraBookmark();
+      return;
+    }
+    const pose = getCurrentCameraPoseRef.current?.() ?? null;
+    if (!pose) return;
+    const nextList = cameraBookmarks.map((b) => (b.id === activeBookmark.id ? { ...b, pose } : b));
+    setCameraBookmarks(nextList);
+    persistCameraBookmarks(nextList, activeBookmark.id);
+    persistLastCameraPose(pose);
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.startViewUpdated(activeBookmark.name) });
+  }, [activeBookmark, addCameraBookmark, cameraBookmarks, persistCameraBookmarks, persistLastCameraPose]);
+
+  const commitRenameBookmark = useCallback(() => {
+    if (!renamingBookmarkId) return;
+    const target = cameraBookmarks.find((b) => b.id === renamingBookmarkId);
+    const trimmed = renameBookmarkDraft.trim().slice(0, 24);
+    setRenamingBookmarkId(null);
+    if (!target || !trimmed || trimmed === target.name) return;
+    const nextList = cameraBookmarks.map((b) => (b.id === target.id ? { ...b, name: trimmed } : b));
+    setCameraBookmarks(nextList);
+    persistCameraBookmarks(nextList, activeBookmark?.id ?? target.id);
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.startViewRenamed(trimmed) });
+  }, [renamingBookmarkId, renameBookmarkDraft, cameraBookmarks, activeBookmark, persistCameraBookmarks]);
+
+  const moveCameraBookmark = useCallback(
+    (bookmarkId: string, delta: -1 | 1) => {
+      const idx = cameraBookmarks.findIndex((b) => b.id === bookmarkId);
+      if (idx < 0) return;
+      const targetIdx = idx + delta;
+      if (targetIdx < 0 || targetIdx >= cameraBookmarks.length) return;
+      const nextList = [...cameraBookmarks];
+      const [moved] = nextList.splice(idx, 1);
+      nextList.splice(targetIdx, 0, moved);
+      setCameraBookmarks(nextList);
+      persistCameraBookmarks(nextList, activeBookmark?.id ?? null);
+    },
+    [cameraBookmarks, activeBookmark, persistCameraBookmarks]
+  );
+
+  const deleteBookmarkById = useCallback(
+    (bookmarkId: string) => {
+      const idx = cameraBookmarks.findIndex((b) => b.id === bookmarkId);
+      if (idx < 0) return;
+      const target = cameraBookmarks[idx];
+      const nextList = cameraBookmarks.filter((b) => b.id !== bookmarkId);
+      const nextActiveId =
+        activeBookmark?.id === bookmarkId
+          ? nextList[Math.min(idx, nextList.length - 1)]?.id ?? null
+          : activeBookmark?.id ?? nextList[0]?.id ?? null;
+      setCameraBookmarks(nextList);
+      setActiveBookmarkId(nextActiveId);
+      setRenamingBookmarkId(null);
+      setPendingDeleteBookmarkId(null);
+      persistCameraBookmarks(nextList, nextActiveId);
+      if (nextList.length === 0 && cameraStartupMode === 'custom') {
+        setCameraStartupMode('last');
+        safeLocalStorageSet(CAMERA_STARTUP_MODE_STORAGE_KEY, 'last');
+      }
+      if (nextList.length === 0) {
+        setViewDropdownOpen(false);
+      }
+      setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.startViewDeleted(target.name) });
+    },
+    [activeBookmark, cameraBookmarks, cameraStartupMode, persistCameraBookmarks]
+  );
+
+  useLayoutEffect(() => {
+    if (!viewDropdownOpen) return;
+    const updatePos = () => {
+      const trigger = viewDropdownTriggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const menuWidth = 280;
+      const clampedLeft = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
+      setViewDropdownPos({ top: rect.bottom + 4, left: clampedLeft });
+    };
+    updatePos();
+    window.addEventListener('resize', updatePos);
+    return () => window.removeEventListener('resize', updatePos);
+  }, [viewDropdownOpen, startViewBarOpen, cameraBookmarks.length]);
+
+  useEffect(() => {
+    if (!startViewBarOpen || (studioMode === 'showcase' && (showcaseHideHud || showcaseCameraMode !== 'fixed'))) {
+      setViewDropdownOpen(false);
+      setPendingDeleteBookmarkId(null);
+    }
+  }, [startViewBarOpen, studioMode, showcaseHideHud, showcaseCameraMode]);
+
+  useEffect(() => {
+    if (!viewDropdownOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (viewDropdownTriggerRef.current?.contains(target)) return;
+      if (viewDropdownMenuRef.current?.contains(target)) return;
+      setViewDropdownOpen(false);
+      setPendingDeleteBookmarkId(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [viewDropdownOpen]);
+
+  useLayoutEffect(() => {
+    if (!exportFolderMenuOpen) return;
+    const updatePos = () => {
+      const trigger = exportFolderBtnRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const menuWidth = 240;
+      const clampedLeft = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+      setExportFolderMenuPos({ top: rect.bottom + 4, left: clampedLeft });
+    };
+    updatePos();
+    window.addEventListener('resize', updatePos);
+    return () => window.removeEventListener('resize', updatePos);
+  }, [exportFolderMenuOpen]);
+
+  useEffect(() => {
+    if (!exportFolderMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (exportFolderBtnRef.current?.contains(target)) return;
+      if (exportFolderMenuRef.current?.contains(target)) return;
+      setExportFolderMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [exportFolderMenuOpen]);
 
   const setStartupModePreference = useCallback(
     (mode: CameraStartupMode) => {
-      if (mode === 'custom' && !savedStartCamera) {
+      if (mode === 'custom' && !activeBookmark) {
         setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.startViewNotSaved });
         return;
       }
       setCameraStartupMode(mode);
-      try {
-        localStorage.setItem(CAMERA_STARTUP_MODE_STORAGE_KEY, mode);
-      } catch {
-        // ignore storage access issues
-      }
+      safeLocalStorageSet(CAMERA_STARTUP_MODE_STORAGE_KEY, mode);
       setDataMessage({
         type: 'success',
         text:
-          mode === 'custom'
-            ? UI_TEXT[langRef.current].msg.startViewModeCustom
+          mode === 'custom' && activeBookmark
+            ? UI_TEXT[langRef.current].msg.startViewModeCustom(activeBookmark.name)
             : UI_TEXT[langRef.current].msg.startViewModeLast,
       });
     },
-    [savedStartCamera]
+    [activeBookmark]
+  );
+
+  const applyImportedCameraBookmarks = useCallback(
+    (
+      importedBookmarks: CameraBookmark[] | undefined,
+      importedActiveId: string | null | undefined,
+      importedStartupMode: CameraStartupMode | undefined
+    ) => {
+      if (!importedBookmarks || importedBookmarks.length === 0) return;
+      const resolvedActiveId =
+        importedActiveId && importedBookmarks.some((b) => b.id === importedActiveId)
+          ? importedActiveId
+          : importedBookmarks[0].id;
+      setCameraBookmarks(importedBookmarks);
+      setActiveBookmarkId(resolvedActiveId);
+      setRenamingBookmarkId(null);
+      setPendingDeleteBookmarkId(null);
+      setViewDropdownOpen(false);
+      persistCameraBookmarks(importedBookmarks, resolvedActiveId);
+      if (importedStartupMode === 'custom' || importedStartupMode === 'last') {
+        setCameraStartupMode(importedStartupMode);
+        safeLocalStorageSet(CAMERA_STARTUP_MODE_STORAGE_KEY, importedStartupMode);
+      }
+    },
+    [persistCameraBookmarks]
+  );
+
+  const snapToCameraPose = useCallback(
+    (pose: CameraPose) => {
+      persistLastCameraPose(pose);
+      pendingCameraGoalRef.current = null;
+      snapCameraGoalRef.current = { pos: pose.pos, target: pose.target };
+      if (pose.viewMode && (pose.viewMode === 'top' || pose.viewMode === '3d' || pose.viewMode === 'street')) {
+        setViewMode(pose.viewMode);
+      }
+      setSnapTrigger((c) => c + 1);
+    },
+    [persistLastCameraPose]
+  );
+
+  // パターン比較（最大5パターン）の切替・複製・名前変更・削除制御
+  const applyPatternStateToEditor = useCallback(
+    (target: GardenPattern, restoredHistory?: HistoryState, options?: { preserveCamera?: boolean }) => {
+      const nextHistory: HistoryState = restoredHistory ?? {
+        past: [],
+        present: {
+          objects: cloneGardenObjects(target.objects),
+          groundConfig: { ...target.groundConfig },
+          groundTiles: cloneGroundTilesMap(target.groundTiles),
+        },
+        future: [],
+      };
+      dispatchHistory({ type: 'REPLACE_HISTORY', history: nextHistory });
+      setBackdropTone(target.backdropTone);
+      setTimeOfDay(target.timeOfDay);
+      setWallColor(target.wallColor);
+      setShowWall(target.showWall);
+      const clonedBookmarks = cloneCameraBookmarksList(target.cameraBookmarks);
+      const resolvedActiveBm =
+        target.activeBookmarkId && clonedBookmarks.some((b) => b.id === target.activeBookmarkId)
+          ? target.activeBookmarkId
+          : clonedBookmarks[0]?.id ?? null;
+      const resolvedStartupMode: CameraStartupMode =
+        target.cameraStartupMode === 'custom' && resolvedActiveBm ? 'custom' : 'last';
+      setCameraBookmarks(clonedBookmarks);
+      setActiveBookmarkId(resolvedActiveBm);
+      setCameraStartupMode(resolvedStartupMode);
+      persistCameraBookmarks(clonedBookmarks, resolvedActiveBm);
+      safeLocalStorageSet(CAMERA_STARTUP_MODE_STORAGE_KEY, resolvedStartupMode);
+
+      // 各パターン固有のライブカメラ状態を復元（複製直後のみ同カメラを維持・切替時は即時復元）
+      const activeBmObj =
+        clonedBookmarks.find((b) => b.id === resolvedActiveBm) ?? clonedBookmarks[0] ?? null;
+      const poseToRestore: CameraPose =
+        target.lastCamera ?? activeBmObj?.pose ?? { ...CAMERA_PRESETS['3d'], viewMode: '3d' };
+      if (options?.preserveCamera) {
+        persistLastCameraPose(poseToRestore);
+      } else {
+        snapToCameraPose(poseToRestore);
+      }
+
+      // 選択・操作中状態のみクリーンリセット
+      setSelectedIds([]);
+      setDraggingId(null);
+      setHoldingObject(false);
+      pendingDragRef.current = null;
+      setPlacingType(null);
+      setHoverPoint(null);
+      setGroundPaintMode(false);
+      setHoverCell(null);
+      setBoxSelectMode(false);
+      setMarqueeBox(null);
+      marqueeRef.current = null;
+      setPickingRouteActorId(null);
+      setShowcaseActorId(null);
+      setRenamingBookmarkId(null);
+      setPendingDeleteBookmarkId(null);
+      setViewDropdownOpen(false);
+      setExportFolderMenuOpen(false);
+      setRenamingPatternId(null);
+      setPendingDeletePatternId(null);
+    },
+    [persistCameraBookmarks, persistLastCameraPose, snapToCameraPose]
+  );
+
+  const switchPattern = useCallback(
+    (targetPatternId: string) => {
+      if (targetPatternId === activePatternId) return;
+      touchedBeforeHydrateRef.current = true;
+      const target = patterns.find((p) => p.id === targetPatternId);
+      if (!target) return;
+
+      const flushedPatterns = patterns.map((p) =>
+        p.id === activePatternId ? buildLivePatternSnapshot(p) : p
+      );
+      patternHistoriesRef.current.set(activePatternId, history);
+
+      const targetHistory = patternHistoriesRef.current.get(target.id);
+      setPatterns(flushedPatterns);
+      setActivePatternId(target.id);
+      applyPatternStateToEditor(target, targetHistory);
+      void savePatternsToIndexedDb(flushedPatterns, target.id);
+    },
+    [activePatternId, patterns, buildLivePatternSnapshot, history, applyPatternStateToEditor]
+  );
+
+  const duplicateCurrentPattern = useCallback(() => {
+    touchedBeforeHydrateRef.current = true;
+    if (patterns.length >= MAX_PATTERNS) {
+      setDataMessage({
+        type: 'error',
+        text: UI_TEXT[langRef.current].msg.patternLimitReached(MAX_PATTERNS),
+      });
+      return;
+    }
+    const existingNames = new Set(patterns.map((p) => p.name));
+    const defaultPrefixRegex = /^(?:パターン|Pattern)\s+(\d+)$/i;
+    let maxNum = 0;
+    for (const p of patterns) {
+      const m = p.name.trim().match(defaultPrefixRegex);
+      if (m) {
+        const parsed = Number(m[1]);
+        if (Number.isFinite(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
+    }
+    let num = Math.max(maxNum + 1, patterns.length + 1);
+    let candidateName = UI_TEXT[langRef.current].patterns.defaultPatternName(num);
+    while (existingNames.has(candidateName)) {
+      num += 1;
+      candidateName = UI_TEXT[langRef.current].patterns.defaultPatternName(num);
+    }
+
+    const currentSaved = buildLivePatternSnapshot(patterns.find((p) => p.id === activePatternId));
+    patternHistoriesRef.current.set(activePatternId, history);
+
+    const newId = `pat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const duplicated: GardenPattern = {
+      id: newId,
+      name: candidateName,
+      objects: cloneGardenObjects(currentSaved.objects),
+      groundConfig: { ...currentSaved.groundConfig },
+      groundTiles: cloneGroundTilesMap(currentSaved.groundTiles),
+      backdropTone: currentSaved.backdropTone,
+      timeOfDay: currentSaved.timeOfDay,
+      wallColor: currentSaved.wallColor,
+      showWall: currentSaved.showWall,
+      cameraBookmarks: cloneCameraBookmarksList(currentSaved.cameraBookmarks),
+      activeBookmarkId: currentSaved.activeBookmarkId,
+      cameraStartupMode: currentSaved.cameraStartupMode,
+      ...(currentSaved.lastCamera ? { lastCamera: currentSaved.lastCamera } : {}),
+    };
+
+    const nextPatterns = patterns.map((p) =>
+      p.id === activePatternId ? currentSaved : p
+    );
+    nextPatterns.push(duplicated);
+
+    const initialHistory: HistoryState = {
+      past: [],
+      present: {
+        objects: cloneGardenObjects(duplicated.objects),
+        groundConfig: { ...duplicated.groundConfig },
+        groundTiles: cloneGroundTilesMap(duplicated.groundTiles),
+      },
+      future: [],
+    };
+    patternHistoriesRef.current.set(duplicated.id, initialHistory);
+
+    setPatterns(nextPatterns);
+    setActivePatternId(duplicated.id);
+    applyPatternStateToEditor(duplicated, initialHistory, { preserveCamera: true });
+    void savePatternsToIndexedDb(nextPatterns, duplicated.id);
+    setDataMessage({
+      type: 'success',
+      text: UI_TEXT[langRef.current].msg.patternDuplicated(candidateName),
+    });
+  }, [patterns, activePatternId, buildLivePatternSnapshot, history, applyPatternStateToEditor]);
+
+  const commitRenamePattern = useCallback(() => {
+    if (!renamingPatternId) return;
+    touchedBeforeHydrateRef.current = true;
+    const target = patterns.find((p) => p.id === renamingPatternId);
+    const trimmed = renamePatternDraft.trim().slice(0, 20);
+    setRenamingPatternId(null);
+    if (!target || !trimmed || trimmed === target.name) return;
+
+    const nextPatterns = patterns.map((p) => {
+      const base = p.id === activePatternId ? buildLivePatternSnapshot(p) : p;
+      return p.id === target.id ? { ...base, name: trimmed } : base;
+    });
+    setPatterns(nextPatterns);
+    void savePatternsToIndexedDb(nextPatterns, activePatternId);
+    setDataMessage({
+      type: 'success',
+      text: UI_TEXT[langRef.current].msg.patternRenamed(trimmed),
+    });
+  }, [renamingPatternId, renamePatternDraft, patterns, activePatternId, buildLivePatternSnapshot]);
+
+  const deletePatternById = useCallback(
+    (targetPatternId: string) => {
+      touchedBeforeHydrateRef.current = true;
+      if (patterns.length <= 1) {
+        setPendingDeletePatternId(null);
+        setDataMessage({
+          type: 'error',
+          text: UI_TEXT[langRef.current].msg.patternMinOneRequired,
+        });
+        return;
+      }
+      const idx = patterns.findIndex((p) => p.id === targetPatternId);
+      if (idx < 0) return;
+      const target = patterns[idx];
+
+      const flushed = patterns.map((p) =>
+        p.id === activePatternId ? buildLivePatternSnapshot(p) : p
+      );
+      const nextPatterns = flushed.filter((p) => p.id !== targetPatternId);
+      patternHistoriesRef.current.delete(targetPatternId);
+
+      let nextActiveId = activePatternId;
+      if (targetPatternId === activePatternId) {
+        const fallbackTarget = nextPatterns[Math.min(idx, nextPatterns.length - 1)] ?? nextPatterns[0];
+        nextActiveId = fallbackTarget.id;
+        const targetHistory = patternHistoriesRef.current.get(fallbackTarget.id);
+        setPatterns(nextPatterns);
+        setActivePatternId(nextActiveId);
+        applyPatternStateToEditor(fallbackTarget, targetHistory);
+      } else {
+        setPatterns(nextPatterns);
+        setPendingDeletePatternId(null);
+      }
+      void savePatternsToIndexedDb(nextPatterns, nextActiveId);
+      setDataMessage({
+        type: 'success',
+        text: UI_TEXT[langRef.current].msg.patternDeleted(target.name),
+      });
+    },
+    [patterns, activePatternId, buildLivePatternSnapshot, applyPatternStateToEditor]
   );
 
   // カーソル表示制御
@@ -3903,6 +5125,7 @@ export default function App() {
   }, [present, objects, selectedIds.length, selectedIdSet, draggingId]);
 
   const executeAllClear = useCallback(() => {
+    touchedBeforeHydrateRef.current = true;
     dispatchHistory({
       type: 'COMMIT',
       next: {
@@ -3929,14 +5152,39 @@ export default function App() {
   }, []);
 
   const executeNewProject = useCallback(() => {
-    dispatchHistory({
-      type: 'COMMIT',
-      next: {
+    touchedBeforeHydrateRef.current = true;
+    const defaultPose: CameraPose = { ...CAMERA_PRESETS['3d'], viewMode: '3d' };
+    const freshPattern: GardenPattern = {
+      id: 'pat-1',
+      name: UI_TEXT[langRef.current].patterns.defaultPatternName(1),
+      objects: [],
+      groundConfig: { ...DEFAULT_GROUND_CONFIG },
+      groundTiles: {},
+      backdropTone: DEFAULT_BACKDROP_TONE,
+      timeOfDay: 'day',
+      wallColor: '#87cefa',
+      showWall: true,
+      cameraBookmarks: [],
+      activeBookmarkId: null,
+      cameraStartupMode: 'last',
+      lastCamera: defaultPose,
+    };
+    const freshHistory: HistoryState = {
+      past: [],
+      present: {
         objects: [],
         groundConfig: { ...DEFAULT_GROUND_CONFIG },
         groundTiles: {},
       },
-    });
+      future: [],
+    };
+    patternHistoriesRef.current.clear();
+    patternHistoriesRef.current.set(freshPattern.id, freshHistory);
+    dispatchHistory({ type: 'REPLACE_HISTORY', history: freshHistory });
+    setPatterns([freshPattern]);
+    setActivePatternId(freshPattern.id);
+    setRenamingPatternId(null);
+    setPendingDeletePatternId(null);
     setStudioMode('edit');
     setShowcaseHideHud(false);
     setSelectedIds([]);
@@ -3956,9 +5204,19 @@ export default function App() {
     setWallColor('#87cefa');
     setShowWall(true);
     setBackdropTone(DEFAULT_BACKDROP_TONE);
+    setCameraBookmarks([]);
+    setActiveBookmarkId(null);
+    setRenamingBookmarkId(null);
+    setPendingDeleteBookmarkId(null);
+    setViewDropdownOpen(false);
+    persistCameraBookmarks([], null);
+    setCameraStartupMode('last');
+    safeLocalStorageSet(CAMERA_STARTUP_MODE_STORAGE_KEY, 'last');
+    snapToCameraPose(defaultPose);
+    void savePatternsToIndexedDb([freshPattern], freshPattern.id);
     setConfirmDialog(null);
     setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.newProjectStarted });
-  }, []);
+  }, [persistCameraBookmarks, snapToCameraPose]);
 
   const saveCurrentAsDefault = useCallback(() => {
     try {
@@ -3974,8 +5232,13 @@ export default function App() {
         wallColor,
         showWall,
         ...(currentPose ? { camera: currentPose } : {}),
+        ...(cameraBookmarks.length > 0 ? { cameraBookmarks } : {}),
+        ...(activeBookmark && cameraBookmarks.length > 0 ? { activeBookmarkId: activeBookmark.id } : {}),
+        ...(cameraBookmarks.length > 0 ? { cameraStartupMode } : {}),
       };
-      localStorage.setItem(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(payload));
+      idbDefaultPresetRef.current = payload;
+      void saveDefaultPresetToIndexedDb(payload);
+      safeLocalStorageSet(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(payload));
       setHasSavedDefault(true);
       setDataMessage({
         type: 'success',
@@ -3984,10 +5247,22 @@ export default function App() {
     } catch {
       setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.defaultSaveFailed });
     }
-  }, [objects, groundConfig, groundTiles, backdropTone, timeOfDay, wallColor, showWall]);
+  }, [
+    objects,
+    groundConfig,
+    groundTiles,
+    backdropTone,
+    timeOfDay,
+    wallColor,
+    showWall,
+    cameraBookmarks,
+    activeBookmark,
+    cameraStartupMode,
+  ]);
 
   const executeLoadDefault = useCallback(() => {
-    const preset = getSavedDefaultPresetPayload();
+    touchedBeforeHydrateRef.current = true;
+    const preset = idbDefaultPresetRef.current ?? getSavedDefaultPresetPayload();
     if (!preset) {
       setConfirmDialog(null);
       setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.defaultNotFound });
@@ -4018,13 +5293,14 @@ export default function App() {
     if (preset.timeOfDay) setTimeOfDay(preset.timeOfDay);
     if (preset.wallColor) setWallColor(preset.wallColor);
     if (typeof preset.showWall === 'boolean') setShowWall(preset.showWall);
+    applyImportedCameraBookmarks(preset.cameraBookmarks, preset.activeBookmarkId, preset.cameraStartupMode);
     if (preset.camera) jumpToCameraPose(preset.camera);
     setConfirmDialog(null);
     setDataMessage({
       type: 'success',
       text: UI_TEXT[langRef.current].msg.defaultLoaded(preset.objects.length),
     });
-  }, [jumpToCameraPose]);
+  }, [jumpToCameraPose, applyImportedCameraBookmarks]);
 
   const handleAllClearClick = useCallback(() => {
     if (objects.length === 0 && Object.keys(groundTiles).length === 0) return;
@@ -4032,15 +5308,15 @@ export default function App() {
   }, [objects.length, groundTiles]);
 
   const handleNewProjectClick = useCallback(() => {
-    if (objects.length === 0 && Object.keys(groundTiles).length === 0) {
+    if (objects.length === 0 && Object.keys(groundTiles).length === 0 && patterns.length <= 1) {
       executeNewProject();
       return;
     }
     setConfirmDialog('newProject');
-  }, [objects.length, groundTiles, executeNewProject]);
+  }, [objects.length, groundTiles, patterns.length, executeNewProject]);
 
   const handleLoadDefaultClick = useCallback(() => {
-    const preset = getSavedDefaultPresetPayload();
+    const preset = idbDefaultPresetRef.current ?? getSavedDefaultPresetPayload();
     if (!preset) {
       setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.saveDefaultFirst });
       return;
@@ -4416,6 +5692,28 @@ export default function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' && (e.target as HTMLInputElement).type === 'text') return;
 
+      if (pendingDeletePatternId && e.key === 'Escape') {
+        e.preventDefault();
+        setPendingDeletePatternId(null);
+        return;
+      }
+
+      if (exportFolderMenuOpen && e.key === 'Escape') {
+        e.preventDefault();
+        setExportFolderMenuOpen(false);
+        return;
+      }
+
+      if (viewDropdownOpen && e.key === 'Escape') {
+        e.preventDefault();
+        if (pendingDeleteBookmarkId) {
+          setPendingDeleteBookmarkId(null);
+        } else {
+          setViewDropdownOpen(false);
+        }
+        return;
+      }
+
       if (studioMode === 'showcase') {
         if (e.key.toLowerCase() === 'h') {
           e.preventDefault();
@@ -4477,6 +5775,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     confirmDialog,
+    pendingDeletePatternId,
+    exportFolderMenuOpen,
+    viewDropdownOpen,
+    pendingDeleteBookmarkId,
     handleUndo,
     handleRedo,
     deleteSelectedObjects,
@@ -4540,11 +5842,72 @@ export default function App() {
     }
   };
 
-  const exportData = () => {
+  const selectExportFolder = useCallback(async () => {
+    setExportFolderMenuOpen(false);
+    const dirPicker = getShowDirectoryPicker();
+    if (!dirPicker) {
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.exportFolderRestricted });
+      return;
+    }
+    const startTarget = exportDirHandle ?? lastExportFileHandleRef.current ?? 'downloads';
+    try {
+      let picked: FileSystemDirectoryHandle;
+      try {
+        picked = await dirPicker({
+          id: 'solid-garden-export-dir',
+          mode: 'readwrite',
+          startIn: startTarget,
+        });
+      } catch (innerErr) {
+        if ((innerErr as { name?: string })?.name === 'TypeError') {
+          picked = await dirPicker({
+            id: 'solid-garden-export-dir',
+            mode: 'readwrite',
+            startIn: 'downloads',
+          });
+        } else {
+          throw innerErr;
+        }
+      }
+      setExportDirHandle(picked);
+      await saveExportDirHandleToIndexedDb(picked);
+      setDataMessage({
+        type: 'success',
+        text: UI_TEXT[langRef.current].msg.exportFolderSet(picked.name),
+      });
+    } catch (err) {
+      const errName = (err as { name?: string })?.name;
+      if (errName === 'AbortError') return;
+      if (errName === 'SecurityError') {
+        setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.exportFolderRestricted });
+        return;
+      }
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.exportFailed });
+    }
+  }, [exportDirHandle]);
+
+  const clearPinnedExportFolder = useCallback(async () => {
+    setExportFolderMenuOpen(false);
+    setExportDirHandle(null);
+    await clearExportDirHandleFromIndexedDb();
+    setDataMessage({
+      type: 'success',
+      text: UI_TEXT[langRef.current].msg.exportFolderCleared,
+    });
+  }, []);
+
+  const exportData = async () => {
+    if (isExportingRef.current) return;
+    isExportingRef.current = true;
+    setExportingJson(true);
+    setExportFolderMenuOpen(false);
     try {
       const currentPose = getCurrentCameraPoseRef.current?.() ?? undefined;
-      const payload = {
-        version: 2,
+      const allPatterns = patterns.map((p) =>
+        p.id === activePatternId ? buildLivePatternSnapshot(p) : p
+      );
+      const payload: GardenPresetPayload = {
+        version: 3,
         exportedAt: new Date().toISOString(),
         objects,
         groundConfig,
@@ -4554,21 +5917,138 @@ export default function App() {
         wallColor,
         showWall,
         ...(currentPose ? { camera: currentPose } : {}),
+        ...(cameraBookmarks.length > 0 ? { cameraBookmarks } : {}),
+        ...(activeBookmark && cameraBookmarks.length > 0 ? { activeBookmarkId: activeBookmark.id } : {}),
+        ...(cameraBookmarks.length > 0 ? { cameraStartupMode } : {}),
+        patterns: allPatterns,
+        activePatternId,
       };
       const json = JSON.stringify(payload, null, 2);
       const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-      a.href = url;
-      a.download = `solid-garden-${stamp}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.exportDone(objects.length) });
+      const fileName = `solid-garden-${stamp}.json`;
+
+      const triggerFallbackDownload = () => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setDataMessage({
+          type: 'success',
+          text: UI_TEXT[langRef.current].msg.exportDownloadStarted(fileName, objects.length),
+        });
+      };
+
+      let allowFallbackDownload = false;
+
+      // 1. 固定フォルダが設定されている場合は直接そのフォルダへ保存し、完了後に通知する
+      if (exportDirHandle) {
+        const permitted = await ensureDirReadWritePermission(exportDirHandle);
+        if (!permitted) {
+          return;
+        }
+        try {
+          const fh = await exportDirHandle.getFileHandle(fileName, { create: true });
+          const writable = await fh.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          lastExportFileHandleRef.current = fh;
+          void saveExportFileHandleToIndexedDb(fh);
+          setDataMessage({
+            type: 'success',
+            text: UI_TEXT[langRef.current].msg.exportSavedToFolder(
+              exportDirHandle.name,
+              fileName,
+              objects.length
+            ),
+          });
+          return;
+        } catch (dirErr) {
+          const errName = (dirErr as { name?: string })?.name;
+          if (errName === 'AbortError' || errName === 'NotAllowedError') {
+            return;
+          }
+          if (errName === 'NotFoundError') {
+            setExportDirHandle(null);
+            void clearExportDirHandleFromIndexedDb();
+            setDataMessage({
+              type: 'error',
+              text: UI_TEXT[langRef.current].msg.exportFolderNotFound,
+            });
+          } else if (errName === 'SecurityError') {
+            allowFallbackDownload = true;
+          } else {
+            throw dirErr;
+          }
+        }
+      }
+
+      // 2. 固定フォルダ未設定時：前回の保存先フォルダを覚えて開く（showSaveFilePicker）
+      const savePicker = getShowSaveFilePicker();
+      if (savePicker && !allowFallbackDownload) {
+        try {
+          let fileHandle: FileSystemFileHandle;
+          const pickerTypes = [
+            {
+              description: 'JSON File',
+              accept: { 'application/json': ['.json'] },
+            },
+          ];
+          try {
+            fileHandle = await savePicker({
+              id: 'solid-garden-export',
+              suggestedName: fileName,
+              startIn: lastExportFileHandleRef.current ?? 'downloads',
+              types: pickerTypes,
+            });
+          } catch (innerErr) {
+            if ((innerErr as { name?: string })?.name === 'TypeError') {
+              fileHandle = await savePicker({
+                id: 'solid-garden-export',
+                suggestedName: fileName,
+                startIn: 'downloads',
+                types: pickerTypes,
+              });
+            } else {
+              throw innerErr;
+            }
+          }
+          const writable = await fileHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          lastExportFileHandleRef.current = fileHandle;
+          void saveExportFileHandleToIndexedDb(fileHandle);
+          setDataMessage({
+            type: 'success',
+            text: UI_TEXT[langRef.current].msg.exportSavedFile(fileHandle.name, objects.length),
+          });
+          return;
+        } catch (pickerErr) {
+          const errName = (pickerErr as { name?: string })?.name;
+          if (errName === 'AbortError') {
+            // キャンセル時は完了メッセージを出さない
+            setDataMessage(null);
+            return;
+          }
+          if (errName === 'SecurityError') {
+            allowFallbackDownload = true;
+          } else {
+            throw pickerErr;
+          }
+        }
+      }
+
+      // 3. 非対応ブラウザやiframe内制限時のフォールバック（完了ではなく開始を明示）
+      triggerFallbackDownload();
     } catch {
       setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.exportFailed });
+    } finally {
+      isExportingRef.current = false;
+      setExportingJson(false);
     }
   };
 
@@ -4581,6 +6061,40 @@ export default function App() {
     reader.onload = () => {
       try {
         const raw = JSON.parse(String(reader.result));
+        touchedBeforeHydrateRef.current = true;
+
+        // 複数パターン形式（version >= 3）の読み込み対応
+        if (!Array.isArray(raw) && raw && typeof raw === 'object' && Array.isArray(raw.patterns)) {
+          const importedPatterns = sanitizePatternArray(raw.patterns, langRef.current);
+          if (importedPatterns.length > 0) {
+            const targetActive =
+              (typeof raw.activePatternId === 'string' &&
+                importedPatterns.find((p) => p.id === raw.activePatternId)) ||
+              importedPatterns[0];
+
+            patternHistoriesRef.current.clear();
+            setPatterns(importedPatterns);
+            setActivePatternId(targetActive.id);
+            applyPatternStateToEditor(targetActive);
+            void savePatternsToIndexedDb(importedPatterns, targetActive.id);
+
+            if (!targetActive.lastCamera && 'camera' in raw) {
+              const rawCam = sanitizeCameraPose(raw.camera);
+              if (rawCam) {
+                snapToCameraPose(rawCam);
+              }
+            }
+            setDataMessage({
+              type: 'success',
+              text: UI_TEXT[langRef.current].msg.importPatternsDone(
+                importedPatterns.length,
+                targetActive.name
+              ),
+            });
+            return;
+          }
+        }
+
         const rawObjects = Array.isArray(raw) ? raw : raw?.objects;
 
         if (!Array.isArray(rawObjects)) {
@@ -4673,6 +6187,17 @@ export default function App() {
           if (typeof raw.backdropTone === 'number' && Number.isFinite(raw.backdropTone)) {
             setBackdropTone(Math.round(clampNum(raw.backdropTone, 0, 100, DEFAULT_BACKDROP_TONE)));
           }
+          if (Array.isArray(raw.cameraBookmarks)) {
+            const importedBookmarks = sanitizeCameraBookmarkArray(raw.cameraBookmarks);
+            if (importedBookmarks.length > 0) {
+              const importedActiveId = typeof raw.activeBookmarkId === 'string' ? raw.activeBookmarkId : undefined;
+              const importedStartupMode: CameraStartupMode | undefined =
+                raw.cameraStartupMode === 'last' || raw.cameraStartupMode === 'custom'
+                  ? raw.cameraStartupMode
+                  : undefined;
+              applyImportedCameraBookmarks(importedBookmarks, importedActiveId, importedStartupMode);
+            }
+          }
           if ('camera' in raw) {
             const importedCamera = sanitizeCameraPose(raw.camera);
             if (importedCamera) {
@@ -4700,14 +6225,29 @@ export default function App() {
         : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#e4e6eb] border-[#2e323b] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
     }`;
 
-  // 開始視点の維持・登録モジュール（折りたたみ式・横スライド開閉・HUDバー連結用）
+  // 開始視点の維持・複数作業視点登録モジュール（折りたたみ式・横スライド開閉・HUDバー連結用）
+  const activeBookmarkIndex = activeBookmark
+    ? cameraBookmarks.findIndex((b) => b.id === activeBookmark.id)
+    : -1;
+  const isRenamingActiveOnBar = Boolean(
+    activeBookmark && !viewDropdownOpen && renamingBookmarkId === activeBookmark.id
+  );
   const startViewControlModule = (
     <div
       data-no-marquee="true"
       className="pointer-events-auto px-1 h-full flex items-center whitespace-nowrap"
     >
       <button
-        onClick={() => setStartViewBarOpen((open) => !open)}
+        onClick={() => {
+          setStartViewBarOpen((open) => {
+            if (open) {
+              setRenamingBookmarkId(null);
+              setViewDropdownOpen(false);
+              setPendingDeleteBookmarkId(null);
+            }
+            return !open;
+          });
+        }}
         aria-expanded={startViewBarOpen}
         className={`flex items-center justify-center gap-0.5 px-1.5 w-[73px] h-5.5 text-[10px] font-semibold rounded-[2px] border transition-colors cursor-pointer shrink-0 ${
           startViewBarOpen
@@ -4749,10 +6289,10 @@ export default function App() {
             </button>
             <button
               onClick={() => setStartupModePreference('custom')}
-              disabled={!savedStartCamera}
+              disabled={!activeBookmark}
               tabIndex={startViewBarOpen ? 0 : -1}
               className={`flex items-center gap-1 px-1.5 h-5 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                cameraStartupMode === 'custom' && savedStartCamera
+                cameraStartupMode === 'custom' && activeBookmark
                   ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706]'
                   : 'bg-transparent hover:bg-[#1b1d22] text-[#8e95a2] hover:text-[#e4e6eb] border-transparent'
               }`}
@@ -4761,23 +6301,120 @@ export default function App() {
               <Pin size={10} /> {t.hud.startupFixed}
             </button>
           </div>
-          <button
-            onClick={saveCurrentAsStartCamera}
-            tabIndex={startViewBarOpen ? 0 : -1}
-            className="flex items-center gap-1 px-2 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] hover:text-[#f3f4f6] transition-colors cursor-pointer"
-            title={t.hud.saveStartViewTitle}
-          >
-            <BookmarkCheck size={11} className="text-[#d97706]" /> {t.hud.saveStartView}
-          </button>
-          {savedStartCamera && (
+
+          <div className="w-px h-4 bg-[#2c3038] shrink-0" />
+
+          {isRenamingActiveOnBar && activeBookmark ? (
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={renameBookmarkDraft}
+                autoFocus
+                maxLength={24}
+                onChange={(e) => setRenameBookmarkDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitRenameBookmark();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setRenamingBookmarkId(null);
+                  }
+                }}
+                onBlur={commitRenameBookmark}
+                className="w-[122px] h-5.5 px-1.5 bg-[#0d0e11] border border-[#d97706] rounded-[2px] text-[10px] text-[#f3f4f6] outline-none"
+              />
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={commitRenameBookmark}
+                tabIndex={startViewBarOpen ? 0 : -1}
+                className="w-5.5 h-5.5 flex items-center justify-center rounded-[2px] border border-[#525866] bg-[#2a2e37] hover:bg-[#343944] text-[#f59e0b] cursor-pointer"
+                title={t.hud.confirmRenameTitle}
+              >
+                <Check size={11} />
+              </button>
+            </div>
+          ) : (
             <button
-              onClick={() => jumpToCameraPose(savedStartCamera)}
+              ref={viewDropdownTriggerRef}
+              onClick={() => {
+                if (cameraBookmarks.length === 0) return;
+                setViewDropdownOpen((open) => {
+                  if (open) setPendingDeleteBookmarkId(null);
+                  return !open;
+                });
+              }}
+              disabled={cameraBookmarks.length === 0}
               tabIndex={startViewBarOpen ? 0 : -1}
-              className="flex items-center gap-1 px-2 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#17191e] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+              aria-expanded={viewDropdownOpen}
+              className={`w-[124px] h-5.5 px-1.5 rounded-[2px] border flex items-center justify-between gap-1 text-[10px] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                viewDropdownOpen
+                  ? 'bg-[#20242c] border-[#525866] text-[#f3f4f6]'
+                  : 'bg-[#17191f] hover:bg-[#1f222a] border-[#2e323b] text-[#e5e7eb]'
+              }`}
+              title={t.hud.selectSavedViewTitle}
+            >
+              <span className="truncate text-left">
+                {activeBookmark
+                  ? `#${activeBookmarkIndex + 1} ${activeBookmark.name}`
+                  : t.hud.noSavedViewsOption}
+              </span>
+              <ChevronDown
+                size={11}
+                className={`shrink-0 text-[#9ca3af] transition-transform duration-150 ${
+                  viewDropdownOpen ? 'rotate-180 text-[#d97706]' : ''
+                }`}
+              />
+            </button>
+          )}
+
+          {activeBookmark && !isRenamingActiveOnBar && (
+            <button
+              onClick={() => jumpToCameraPose(activeBookmark.pose)}
+              tabIndex={startViewBarOpen ? 0 : -1}
+              className="flex items-center gap-1 px-1.5 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#17191e] hover:bg-[#24272e] text-[#cfd4dc] hover:text-[#f3f4f6] transition-colors cursor-pointer"
               title={t.hud.recallStartViewTitle}
             >
               <LocateFixed size={11} /> {t.hud.recallStartView}
             </button>
+          )}
+
+          <button
+            onClick={addCameraBookmark}
+            tabIndex={startViewBarOpen ? 0 : -1}
+            className="flex items-center gap-1 px-1.5 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+            title={t.hud.addNewViewTitle}
+          >
+            <BookmarkPlus size={11} className="text-[#d97706]" /> {t.hud.addNewView}
+          </button>
+
+          {activeBookmark && (
+            <>
+              <button
+                onClick={overwriteActiveBookmark}
+                tabIndex={startViewBarOpen ? 0 : -1}
+                className="flex items-center gap-1 px-1.5 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#17191e] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+                title={t.hud.overwriteViewTitle}
+              >
+                <BookmarkCheck size={11} /> {t.hud.overwriteView}
+              </button>
+              {!isRenamingActiveOnBar && (
+                <button
+                  onClick={() => {
+                    setViewDropdownOpen(false);
+                    setPendingDeleteBookmarkId(null);
+                    setRenameBookmarkDraft(activeBookmark.name);
+                    setRenamingBookmarkId(activeBookmark.id);
+                  }}
+                  tabIndex={startViewBarOpen ? 0 : -1}
+                  className="flex items-center gap-1 px-1.5 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#17191e] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+                  title={t.hud.renameViewTitle}
+                >
+                  <Pencil size={10} /> {t.hud.renameViewLabel}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -4919,9 +6556,48 @@ export default function App() {
               <button onClick={takePhoto} className={moduleBtn(false)} title={t.header.photoTitle}>
                 <Camera size={12} /> {t.header.photo}
               </button>
-              <button onClick={exportData} className={moduleBtn(false)} title={t.header.exportTitle}>
-                <Download size={12} /> {t.header.exportBtn}
-              </button>
+              <div className="flex items-center">
+                <button
+                  onClick={exportData}
+                  disabled={exportingJson}
+                  className={`${moduleBtn(false)} rounded-r-none border-r-0 disabled:opacity-50`}
+                  title={
+                    exportDirHandle
+                      ? `${t.header.exportTitle} [${exportDirHandle.name}]`
+                      : t.header.exportTitle
+                  }
+                >
+                  <Download size={12} /> {t.header.exportBtn}
+                </button>
+                <button
+                  ref={exportFolderBtnRef}
+                  onClick={() => {
+                    if (exportDirHandle) {
+                      setExportFolderMenuOpen((prev) => !prev);
+                    } else {
+                      void selectExportFolder();
+                    }
+                  }}
+                  aria-expanded={exportDirHandle ? exportFolderMenuOpen : undefined}
+                  className={`w-7 h-7 flex items-center justify-center rounded-[2px] rounded-l-none border transition-colors shrink-0 cursor-pointer ${
+                    exportDirHandle
+                      ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
+                      : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#9ea5b1] hover:text-[#e4e6eb] border-[#2e323b] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
+                  }`}
+                  title={
+                    exportDirHandle
+                      ? t.header.exportFolderSetTitle(exportDirHandle.name)
+                      : t.header.exportFolderUnsetTitle
+                  }
+                  aria-label={
+                    exportDirHandle
+                      ? t.header.exportFolderSetTitle(exportDirHandle.name)
+                      : t.header.exportFolderUnsetTitle
+                  }
+                >
+                  {exportDirHandle ? <FolderCheck size={12} className="text-[#f59e0b]" /> : <Folder size={12} />}
+                </button>
+              </div>
               <button onClick={() => fileInputRef.current?.click()} className={moduleBtn(false)} title={t.header.importTitle}>
                 <Upload size={12} /> {t.header.importBtn}
               </button>
@@ -4980,6 +6656,22 @@ export default function App() {
               >
                 {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
               </button>
+              <a
+                href={typeof window !== 'undefined' ? window.location.href : '/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  const flushed = patterns.map((p) =>
+                    p.id === activePatternId ? buildLivePatternSnapshot(p) : p
+                  );
+                  void savePatternsToIndexedDb(flushed, activePatternId);
+                }}
+                className="w-7 h-7 flex items-center justify-center rounded-[2px] border transition-colors shrink-0 cursor-pointer bg-[#1b1d22] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#e4e6eb] border-[#2e323b] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                title={t.header.openNewWindowTitle}
+                aria-label={t.header.openNewWindowTitle}
+              >
+                <ExternalLink size={12} />
+              </a>
             </div>
           </div>
         </div>
@@ -5145,6 +6837,148 @@ export default function App() {
           </div>
         </div>
         )}
+
+        {/* 比較パターン切替バー（1プロジェクト最大5パターン / 設計・鑑賞両対応） */}
+        <div className="px-3 h-8 bg-[#0c0d10] border-t border-[#20232a] flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[10px] font-semibold tracking-wider text-[#7c8390] whitespace-nowrap shrink-0">
+              {t.patterns.barLabel}
+            </span>
+
+            <div className="flex items-center bg-[#121418] p-0.5 rounded-[2px] border border-[#252830] gap-0.5">
+              {patterns.map((pat) => {
+                const isActive = pat.id === activePatternId;
+                const objCount = isActive ? objects.length : pat.objects.length;
+
+                if (renamingPatternId === pat.id) {
+                  return (
+                    <div key={pat.id} className="flex items-center gap-1 px-0.5">
+                      <input
+                        type="text"
+                        value={renamePatternDraft}
+                        autoFocus
+                        maxLength={20}
+                        onChange={(e) => setRenamePatternDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitRenamePattern();
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setRenamingPatternId(null);
+                          }
+                        }}
+                        onBlur={commitRenamePattern}
+                        className="w-[104px] h-5.5 px-1.5 bg-[#090a0d] border border-[#d97706] rounded-[2px] text-[10px] text-[#f3f4f6] outline-none"
+                      />
+                      <button
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={commitRenamePattern}
+                        className="w-5.5 h-5.5 flex items-center justify-center rounded-[2px] border border-[#525866] bg-[#2a2e37] hover:bg-[#343944] text-[#f59e0b] cursor-pointer"
+                        title={t.patterns.confirmRenameTitle}
+                      >
+                        <Check size={11} />
+                      </button>
+                    </div>
+                  );
+                }
+
+                return (
+                  <button
+                    key={pat.id}
+                    onClick={() => switchPattern(pat.id)}
+                    onDoubleClick={() => {
+                      setPendingDeletePatternId(null);
+                      setRenamePatternDraft(pat.name);
+                      setRenamingPatternId(pat.id);
+                    }}
+                    className={`flex items-center gap-1.5 px-2 h-5.5 text-[11px] font-medium rounded-[2px] border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
+                        : 'bg-transparent hover:bg-[#1b1d22] text-[#8e95a2] hover:text-[#e4e6eb] border-transparent'
+                    }`}
+                    title={t.patterns.switchPatternTitle(pat.name)}
+                  >
+                    <span className="truncate max-w-[120px]">{pat.name}</span>
+                    <span className="text-[10px] font-mono tabular-nums text-[#7c8390]">
+                      {objCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 選択中パターンの複製・名称変更・削除（誤操作防止の確認付き） */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={duplicateCurrentPattern}
+                disabled={patterns.length >= MAX_PATTERNS}
+                className="flex items-center gap-1 px-2 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] hover:text-[#f3f4f6] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title={
+                  patterns.length >= MAX_PATTERNS
+                    ? t.patterns.duplicateLimitTitle(MAX_PATTERNS)
+                    : t.patterns.duplicateBtnTitle
+                }
+              >
+                <CopyPlus size={11} className="text-[#d97706]" /> {t.patterns.duplicateBtn}
+              </button>
+
+              {renamingPatternId === null && (
+                <button
+                  onClick={() => {
+                    const activePat = patterns.find((p) => p.id === activePatternId);
+                    if (!activePat) return;
+                    setPendingDeletePatternId(null);
+                    setRenamePatternDraft(activePat.name);
+                    setRenamingPatternId(activePat.id);
+                  }}
+                  className="flex items-center gap-1 px-1.5 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#17191e] hover:bg-[#24272e] text-[#9ca3af] hover:text-[#f3f4f6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  title={t.patterns.renameBtnTitle}
+                >
+                  <Pencil size={10} /> {t.patterns.renameBtn}
+                </button>
+              )}
+
+              {patterns.length > 1 && (
+                pendingDeletePatternId === activePatternId ? (
+                  <div className="flex items-center gap-1 px-1.5 h-5.5 rounded-[2px] border border-[#633232] bg-[#241616]">
+                    <span className="text-[10px] font-semibold text-[#fca5a5] whitespace-nowrap">
+                      {t.patterns.confirmDeletePrompt}
+                    </span>
+                    <button
+                      onClick={() => deletePatternById(activePatternId)}
+                      className="px-1.5 h-4 text-[10px] font-semibold rounded-[2px] border border-[#7a3434] bg-[#421e1e] hover:bg-[#572626] text-[#fecaca] cursor-pointer whitespace-nowrap"
+                    >
+                      {t.patterns.confirmDeleteYes}
+                    </button>
+                    <button
+                      onClick={() => setPendingDeletePatternId(null)}
+                      className="px-1.5 h-4 text-[10px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#1c1f26] hover:bg-[#272b34] text-[#cfd4dc] cursor-pointer whitespace-nowrap"
+                    >
+                      {t.patterns.confirmDeleteNo}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setRenamingPatternId(null);
+                      setPendingDeletePatternId(activePatternId);
+                    }}
+                    className="flex items-center gap-1 px-1.5 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#4a2b2b] bg-[#1c1414] hover:bg-[#2e1b1b] text-[#e5a8a8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    title={t.patterns.deleteBtnTitle}
+                  >
+                    <Trash2 size={10} /> {t.patterns.deleteBtn}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          <div className="text-[10px] font-mono tabular-nums text-[#6b7280] shrink-0 hidden sm:block whitespace-nowrap">
+            {t.patterns.countSummary(patterns.length, MAX_PATTERNS)}
+          </div>
+        </div>
       </header>
       )}
 
@@ -5213,8 +7047,10 @@ export default function App() {
             <CameraController
               viewMode={viewMode}
               presetTrigger={presetTrigger}
+              snapTrigger={snapTrigger}
               initialCameraPose={initialCameraBootstrap.initialPose}
               pendingCameraGoalRef={pendingCameraGoalRef}
+              snapCameraGoalRef={snapCameraGoalRef}
               getCurrentCameraPoseRef={getCurrentCameraPoseRef}
               canAutoSaveCamera={canAutoSaveCamera}
               onScheduleAutoSave={scheduleLastCameraSave}
@@ -5330,8 +7166,11 @@ export default function App() {
                     const draggedObj = objects.find((o) => o.id === targetId);
                     if (!draggedObj) return;
 
-                    if (draggedObj.type === 'namakoWall') {
-                      const snapped = snapNamakoWallDrag(draggedObj, nx, nz, objects);
+                    if (draggedObj.type === 'namakoWall' || draggedObj.type === 'bukeYashiki') {
+                      const snapped =
+                        draggedObj.type === 'namakoWall'
+                          ? snapNamakoWallDrag(draggedObj, nx, nz, objects)
+                          : snapBukeYashikiDrag(draggedObj, nx, nz, objects);
                       setSnapCornerPoint(snapped.snapPoint);
                       dispatchHistory({
                         type: 'TRANSIENT',
@@ -5731,7 +7570,14 @@ export default function App() {
                     );
                     break;
                   case 'bukeYashiki':
-                    rendered = <BukeYashiki {...props} yashikiLength={getBukeYashikiLength(obj)} timeOfDay={timeOfDay} />;
+                    rendered = (
+                      <BukeYashiki
+                        {...props}
+                        yashikiLength={getBukeYashikiLength(obj)}
+                        cornerInfo={bukeYashikiCornerMap[obj.id]}
+                        timeOfDay={timeOfDay}
+                      />
+                    );
                     break;
                   case 'hinomiYagura': rendered = <HinomiYagura {...props} timeOfDay={timeOfDay} />; break;
                   case 'samuraiHat': rendered = <SamuraiHat {...props} />; break;
@@ -5940,6 +7786,210 @@ export default function App() {
               >
                 {dataMessage.text}
               </div>
+            </div>
+          )}
+
+          {exportFolderMenuOpen && exportFolderMenuPos && exportDirHandle && (
+            <div
+              ref={exportFolderMenuRef}
+              data-no-marquee="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{ top: exportFolderMenuPos.top, left: exportFolderMenuPos.left }}
+              className="fixed z-50 w-[240px] bg-[#14161b]/95 border border-[#323744] rounded-[2px] shadow-2xl p-1.5 space-y-1"
+            >
+              <div className="px-2 py-1 border-b border-[#252831]">
+                <div className="text-[9px] font-bold tracking-wider text-[#7c8390] uppercase">
+                  {t.header.exportFolderCurrent}
+                </div>
+                <div className="text-[11px] font-semibold text-[#f3f4f6] truncate mt-0.5 flex items-center gap-1.5">
+                  <FolderCheck size={11} className="text-[#f59e0b] shrink-0" />
+                  <span className="truncate">{exportDirHandle.name}</span>
+                </div>
+              </div>
+              <button
+                onClick={() => void selectExportFolder()}
+                className="w-full text-left px-2 py-1.5 rounded-[2px] text-[11px] font-medium text-[#d1d5db] hover:bg-[#232730] hover:text-[#ffffff] transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <Folder size={11} className="text-[#9ca3af] shrink-0" />
+                <span>{t.header.exportFolderChange}</span>
+              </button>
+              <button
+                onClick={() => void clearPinnedExportFolder()}
+                className="w-full text-left px-2 py-1.5 rounded-[2px] text-[11px] font-medium text-[#fca5a5] hover:bg-[#2a1719] transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <X size={11} className="shrink-0" />
+                <span>{t.header.exportFolderClear}</span>
+              </button>
+            </div>
+          )}
+
+          {/* 登録済み視点一覧カスタムプルダウン（個別名前変更・並べ替え・削除確認付き） */}
+          {viewDropdownOpen && viewDropdownPos && (
+            <div
+              ref={viewDropdownMenuRef}
+              data-no-marquee="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{ top: viewDropdownPos.top, left: viewDropdownPos.left }}
+              className="fixed z-50 w-[280px] max-h-[264px] overflow-y-auto bg-[#14161b]/95 border border-[#323744] rounded-[2px] shadow-2xl p-1 space-y-0.5"
+            >
+              {cameraBookmarks.length === 0 ? (
+                <div className="px-2 py-2 text-[10px] text-[#8e95a2] text-center">
+                  {t.hud.noSavedViewsOption}
+                </div>
+              ) : (
+                cameraBookmarks.map((bm, idx) => {
+                  const isActive = activeBookmark?.id === bm.id;
+                  const isPendingDelete = pendingDeleteBookmarkId === bm.id;
+                  const isRenamingRow = renamingBookmarkId === bm.id;
+
+                  if (isPendingDelete) {
+                    return (
+                      <div
+                        key={bm.id}
+                        className="px-2 py-1.5 rounded-[2px] bg-[#241616] border border-[#633232] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-semibold text-[#fca5a5]">
+                            {t.hud.confirmDeleteViewPrompt}
+                          </div>
+                          <div className="text-[10px] text-[#d1d5db] truncate">
+                            #{idx + 1} {bm.name}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => deleteBookmarkById(bm.id)}
+                            className="px-2 h-5 text-[10px] font-semibold rounded-[2px] border border-[#7a3434] bg-[#421e1e] hover:bg-[#572626] text-[#fecaca] cursor-pointer"
+                          >
+                            {t.hud.confirmDeleteViewYes}
+                          </button>
+                          <button
+                            onClick={() => setPendingDeleteBookmarkId(null)}
+                            className="px-1.5 h-5 text-[10px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#1c1f26] hover:bg-[#272b34] text-[#cfd4dc] cursor-pointer"
+                          >
+                            {t.hud.confirmDeleteViewNo}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (isRenamingRow) {
+                    return (
+                      <div
+                        key={bm.id}
+                        className="px-1.5 py-1 rounded-[2px] bg-[#1b1e25] border border-[#d97706] flex items-center gap-1"
+                      >
+                        <span className="text-[10px] font-mono text-[#8e95a2] shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={renameBookmarkDraft}
+                          autoFocus
+                          maxLength={24}
+                          onChange={(e) => setRenameBookmarkDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitRenameBookmark();
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setRenamingBookmarkId(null);
+                            }
+                          }}
+                          onBlur={commitRenameBookmark}
+                          className="flex-1 min-w-0 h-5 px-1.5 bg-[#0d0e11] border border-[#383d47] rounded-[2px] text-[10px] text-[#f3f4f6] outline-none"
+                        />
+                        <button
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={commitRenameBookmark}
+                          className="w-5 h-5 flex items-center justify-center rounded-[2px] border border-[#525866] bg-[#2a2e37] hover:bg-[#343944] text-[#f59e0b] cursor-pointer shrink-0"
+                          title={t.hud.confirmRenameTitle}
+                        >
+                          <Check size={10} />
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={bm.id}
+                      className={`group flex items-center gap-1 px-1.5 py-1 rounded-[2px] border transition-colors ${
+                        isActive
+                          ? 'bg-[#232730] border-[#4b5260] border-l-2 border-l-[#d97706]'
+                          : 'bg-[#17191f] hover:bg-[#1e2129] border-transparent'
+                      }`}
+                    >
+                      <button
+                        onClick={() => {
+                          selectCameraBookmark(bm.id);
+                          setViewDropdownOpen(false);
+                          setPendingDeleteBookmarkId(null);
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer py-0.5"
+                      >
+                        <span
+                          className={`text-[10px] font-mono tabular-nums shrink-0 ${
+                            isActive ? 'text-[#f59e0b]' : 'text-[#7c8391]'
+                          }`}
+                        >
+                          #{idx + 1}
+                        </span>
+                        <span
+                          className={`text-[11px] truncate ${
+                            isActive ? 'text-[#f3f4f6] font-semibold' : 'text-[#d1d5db]'
+                          }`}
+                        >
+                          {bm.name}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          onClick={() => moveCameraBookmark(bm.id, -1)}
+                          disabled={idx === 0}
+                          className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#13151a] hover:bg-[#262a34] border border-[#2a2e38] text-[#8e95a2] hover:text-[#e5e7eb] disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          title={t.hud.moveViewUpTitle}
+                        >
+                          <ArrowUp size={10} />
+                        </button>
+                        <button
+                          onClick={() => moveCameraBookmark(bm.id, 1)}
+                          disabled={idx === cameraBookmarks.length - 1}
+                          className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#13151a] hover:bg-[#262a34] border border-[#2a2e38] text-[#8e95a2] hover:text-[#e5e7eb] disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                          title={t.hud.moveViewDownTitle}
+                        >
+                          <ArrowDown size={10} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setPendingDeleteBookmarkId(null);
+                            setRenameBookmarkDraft(bm.name);
+                            setRenamingBookmarkId(bm.id);
+                          }}
+                          className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#13151a] hover:bg-[#262a34] border border-[#2a2e38] text-[#8e95a2] hover:text-[#f3f4f6] cursor-pointer"
+                          title={t.hud.renameViewTitle}
+                        >
+                          <Pencil size={10} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setRenamingBookmarkId(null);
+                            setPendingDeleteBookmarkId(bm.id);
+                          }}
+                          className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#211618] hover:bg-[#382124] border border-[#4a2b2e] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer"
+                          title={t.hud.deleteViewTitle}
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
 
@@ -6561,7 +8611,7 @@ export default function App() {
                               </span>
                             </div>
 
-                            {selectedObj.type === 'namakoWall' && (
+                            {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki') && (
                               <div className="flex items-center justify-end gap-1">
                                 <button
                                   disabled={isLocked}
