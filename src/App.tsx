@@ -13,7 +13,8 @@ import {
   AppWindow, X, Minus, Plus, GripHorizontal, Shield,
   Lock, Unlock, Scan, ArrowUpDown,
   Play, Pause, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
-  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify
+  Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify,
+  History, Pin, LocateFixed, BookmarkCheck
 } from 'lucide-react';
 import {
   getGardenMaterials,
@@ -505,9 +506,25 @@ const CAMERA_PRESETS: Record<ViewMode, { pos: [number, number, number]; target: 
   street: { pos: [0, 2.3, 12.5], target: [0, 1.3, 0] },
 };
 
+type CameraStartupMode = 'last' | 'custom';
+
+interface CameraPose {
+  pos: [number, number, number];
+  target: [number, number, number];
+  viewMode?: ViewMode;
+}
+
+const roundCamCoord = (n: number) => Math.round(n * 1000) / 1000;
+
 function CameraController({
   viewMode,
   presetTrigger,
+  initialCameraPose,
+  pendingCameraGoalRef,
+  getCurrentCameraPoseRef,
+  canAutoSaveCamera,
+  onScheduleAutoSave,
+  onCommitAutoSave,
   draggingId,
   holdingObject,
   groundPaintActive,
@@ -520,6 +537,12 @@ function CameraController({
 }: {
   viewMode: ViewMode;
   presetTrigger: number;
+  initialCameraPose: CameraPose | null;
+  pendingCameraGoalRef: React.MutableRefObject<{ pos: [number, number, number]; target: [number, number, number] } | null>;
+  getCurrentCameraPoseRef: React.MutableRefObject<(() => CameraPose | null) | null>;
+  canAutoSaveCamera: boolean;
+  onScheduleAutoSave: () => void;
+  onCommitAutoSave: () => void;
   draggingId: string | null;
   holdingObject: boolean;
   groundPaintActive: boolean;
@@ -533,22 +556,90 @@ function CameraController({
   const { camera } = useThree();
   const controlsRef = useRef<any>(null);
   const droneTimeRef = useRef<number>(0);
+  const lastHandledPresetTriggerRef = useRef<number>(presetTrigger);
+  const suppressChangeSaveRef = useRef<boolean>(false);
+  const initialAppliedRef = useRef<boolean>(false);
+  const viewModeRef = useRef<ViewMode>(viewMode);
+  viewModeRef.current = viewMode;
+
   const transitionRef = useRef<{
     active: boolean;
     targetPos: THREE.Vector3;
     targetLookAt: THREE.Vector3;
   }>({
     active: false,
-    targetPos: new THREE.Vector3(0, 14, 19),
-    targetLookAt: new THREE.Vector3(0, 0, 0),
+    targetPos: new THREE.Vector3(...(initialCameraPose?.pos ?? CAMERA_PRESETS['3d'].pos)),
+    targetLookAt: new THREE.Vector3(...(initialCameraPose?.target ?? CAMERA_PRESETS['3d'].target)),
   });
 
+  useLayoutEffect(() => {
+    if (initialAppliedRef.current) return;
+    initialAppliedRef.current = true;
+    const ctrl = controlsRef.current;
+    if (initialCameraPose) {
+      suppressChangeSaveRef.current = true;
+      camera.position.set(...initialCameraPose.pos);
+      if (ctrl) {
+        ctrl.target.set(...initialCameraPose.target);
+        ctrl.update();
+      }
+      suppressChangeSaveRef.current = false;
+    } else if (ctrl) {
+      suppressChangeSaveRef.current = true;
+      ctrl.target.set(...CAMERA_PRESETS[viewModeRef.current].target);
+      ctrl.update();
+      suppressChangeSaveRef.current = false;
+    }
+  }, [camera, initialCameraPose]);
+
   useEffect(() => {
-    const preset = CAMERA_PRESETS[viewMode];
-    transitionRef.current.targetPos.set(...preset.pos);
-    transitionRef.current.targetLookAt.set(...preset.target);
+    getCurrentCameraPoseRef.current = () => {
+      const ctrl = controlsRef.current;
+      if (!ctrl) return null;
+      const px = camera.position.x;
+      const py = camera.position.y;
+      const pz = camera.position.z;
+      const tx = ctrl.target.x;
+      const ty = ctrl.target.y;
+      const tz = ctrl.target.z;
+      if (
+        !Number.isFinite(px) ||
+        !Number.isFinite(py) ||
+        !Number.isFinite(pz) ||
+        !Number.isFinite(tx) ||
+        !Number.isFinite(ty) ||
+        !Number.isFinite(tz)
+      ) {
+        return null;
+      }
+      let effectiveViewMode: ViewMode = viewModeRef.current;
+      if (effectiveViewMode === 'top') {
+        const horiz = Math.hypot(px - tx, pz - tz);
+        const dy = Math.max(0.01, py - ty);
+        if (Math.atan2(horiz, dy) > Math.PI / 5 - 0.02) {
+          effectiveViewMode = '3d';
+        }
+      }
+      return {
+        pos: [roundCamCoord(px), roundCamCoord(py), roundCamCoord(pz)],
+        target: [roundCamCoord(tx), roundCamCoord(ty), roundCamCoord(tz)],
+        viewMode: effectiveViewMode,
+      };
+    };
+    return () => {
+      getCurrentCameraPoseRef.current = null;
+    };
+  }, [camera, getCurrentCameraPoseRef]);
+
+  useEffect(() => {
+    if (presetTrigger === lastHandledPresetTriggerRef.current) return;
+    lastHandledPresetTriggerRef.current = presetTrigger;
+    const goal = pendingCameraGoalRef.current ?? CAMERA_PRESETS[viewMode];
+    pendingCameraGoalRef.current = null;
+    transitionRef.current.targetPos.set(...goal.pos);
+    transitionRef.current.targetLookAt.set(...goal.target);
     transitionRef.current.active = true;
-  }, [viewMode, presetTrigger]);
+  }, [viewMode, presetTrigger, pendingCameraGoalRef]);
 
   useFrame((_, delta) => {
     const ctrl = controlsRef.current;
@@ -655,6 +746,9 @@ function CameraController({
       ctrl.target.copy(tr.targetLookAt);
       ctrl.update();
       tr.active = false;
+      if (canAutoSaveCamera) {
+        onCommitAutoSave();
+      }
     }
   });
 
@@ -689,6 +783,17 @@ function CameraController({
       minDistance={2}
       onStart={() => {
         transitionRef.current.active = false;
+      }}
+      onChange={() => {
+        if (suppressChangeSaveRef.current || transitionRef.current.active) return;
+        if (canAutoSaveCamera) {
+          onScheduleAutoSave();
+        }
+      }}
+      onEnd={() => {
+        if (canAutoSaveCamera) {
+          onCommitAutoSave();
+        }
       }}
     />
   );
@@ -2733,6 +2838,9 @@ function MotionOverlay3D({
 const STORAGE_KEY = 'solid_garden_objects';
 const GROUND_STORAGE_KEY = 'solid_garden_ground';
 const DEFAULT_PRESET_STORAGE_KEY = 'solid_garden_default_preset';
+const LAST_CAMERA_STORAGE_KEY = 'solid_garden_last_camera';
+const START_CAMERA_STORAGE_KEY = 'solid_garden_start_camera';
+const CAMERA_STARTUP_MODE_STORAGE_KEY = 'solid_garden_camera_startup_mode';
 
 interface GardenPresetPayload {
   version?: number;
@@ -2744,6 +2852,7 @@ interface GardenPresetPayload {
   timeOfDay?: 'day' | 'evening' | 'night';
   wallColor?: string;
   showWall?: boolean;
+  camera?: CameraPose;
 }
 
 // 組み込み済みの既定庭園データ（リミックス先・新規アカウントでも自動適用）
@@ -2753,6 +2862,64 @@ function getBuiltinDefaultGarden(): GardenPresetPayload | null {
 
 function clampNum(v: unknown, min: number, max: number, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+}
+
+function sanitizeCameraPose(raw: unknown): CameraPose | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const isTuple3 = (val: unknown): val is [number, number, number] =>
+    Array.isArray(val) && val.length === 3 && val.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (!isTuple3(obj.pos) || !isTuple3(obj.target)) return null;
+  const pos: [number, number, number] = [
+    clampNum(obj.pos[0], -120, 120, 0),
+    clampNum(obj.pos[1], 0.3, 120, 14),
+    clampNum(obj.pos[2], -120, 120, 19),
+  ];
+  const target: [number, number, number] = [
+    clampNum(obj.target[0], -40, 40, 0),
+    clampNum(obj.target[1], -5, 25, 0),
+    clampNum(obj.target[2], -40, 40, 0),
+  ];
+  const dx = pos[0] - target[0];
+  const dy = pos[1] - target[1];
+  const dz = pos[2] - target[2];
+  if (dx * dx + dy * dy + dz * dz < 0.25) return null;
+  const viewMode: ViewMode | undefined =
+    obj.viewMode === 'top' || obj.viewMode === '3d' || obj.viewMode === 'street' ? obj.viewMode : undefined;
+  return { pos, target, ...(viewMode ? { viewMode } : {}) };
+}
+
+function loadCameraPoseFromStorage(key: string): CameraPose | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return sanitizeCameraPose(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function resolveInitialCameraState(): {
+  startupMode: CameraStartupMode;
+  savedStartCamera: CameraPose | null;
+  initialPose: CameraPose | null;
+} {
+  const savedStartCamera = loadCameraPoseFromStorage(START_CAMERA_STORAGE_KEY);
+  const lastCamera = loadCameraPoseFromStorage(LAST_CAMERA_STORAGE_KEY);
+  let startupMode: CameraStartupMode = 'last';
+  try {
+    const savedMode = localStorage.getItem(CAMERA_STARTUP_MODE_STORAGE_KEY);
+    if (savedMode === 'custom' && savedStartCamera) {
+      startupMode = 'custom';
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  const initialPose =
+    startupMode === 'custom' && savedStartCamera
+      ? savedStartCamera
+      : lastCamera ?? savedStartCamera ?? null;
+  return { startupMode, savedStartCamera, initialPose };
 }
 
 function sanitizeGroundConfig(raw: unknown, fallback: GroundConfig = DEFAULT_GROUND_CONFIG): GroundConfig {
@@ -2862,6 +3029,7 @@ function parsePresetPayload(raw: unknown): GardenPresetPayload | null {
       ? objRec.wallColor
       : undefined;
   const showWall = objRec && typeof objRec.showWall === 'boolean' ? objRec.showWall : undefined;
+  const camera = objRec && 'camera' in objRec ? sanitizeCameraPose(objRec.camera) ?? undefined : undefined;
 
   return {
     objects,
@@ -2871,6 +3039,7 @@ function parsePresetPayload(raw: unknown): GardenPresetPayload | null {
     timeOfDay,
     wallColor,
     showWall,
+    ...(camera ? { camera } : {}),
   };
 }
 
@@ -3032,6 +3201,8 @@ function applyGroundBrushAt(
 }
 
 export default function App() {
+  const initialCameraBootstrap = useMemo(() => resolveInitialCameraState(), []);
+
   const [history, dispatchHistory] = useReducer(historyReducer, undefined, () => ({
     past: [],
     present: loadInitialSnapshot(),
@@ -3061,8 +3232,15 @@ export default function App() {
   const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
   const [autoHeightSnap, setAutoHeightSnap] = useState<boolean>(true);
   const [continuousMode, setContinuousMode] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('3d');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => initialCameraBootstrap.initialPose?.viewMode ?? '3d');
   const [presetTrigger, setPresetTrigger] = useState<number>(0);
+  const [cameraStartupMode, setCameraStartupMode] = useState<CameraStartupMode>(
+    () => initialCameraBootstrap.startupMode
+  );
+  const [savedStartCamera, setSavedStartCamera] = useState<CameraPose | null>(
+    () => initialCameraBootstrap.savedStartCamera
+  );
+  const [startViewBarOpen, setStartViewBarOpen] = useState<boolean>(false);
 
   const [sidebarPos, setSidebarPos] = useState<'right' | 'left'>('right');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('objects');
@@ -3099,7 +3277,6 @@ export default function App() {
   const [bgmSource, setBgmSource] = useState<BgmSource>('builtin');
   const [bgmVolume, setBgmVolume] = useState<number>(0.55);
   const [customBgm, setCustomBgm] = useState<{ name: string; url: string } | null>(null);
-
   const [lang, setLang] = useState<AppLang>(() => loadInitialLang());
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -3144,6 +3321,12 @@ export default function App() {
   const actorGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
   const actorBodyRefs = useRef<Map<string, THREE.Group>>(new Map());
   const cameraRef = useRef<THREE.Camera | null>(null);
+  const pendingCameraGoalRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
+  const getCurrentCameraPoseRef = useRef<(() => CameraPose | null) | null>(null);
+  const cameraSaveTimerRef = useRef<number | null>(null);
+  const canAutoSaveCamera = studioMode === 'edit' || showcaseCameraMode === 'fixed';
+  const canAutoSaveCameraRef = useRef<boolean>(canAutoSaveCamera);
+  canAutoSaveCameraRef.current = canAutoSaveCamera;
   const detectHeightRef = useRef<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>(() => 0);
   const paletteDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const gestureSnapshotRef = useRef<SceneSnapshot | null>(null);
@@ -3183,7 +3366,7 @@ export default function App() {
       const drag = paletteDragRef.current;
       if (!drag) return;
       const vp = viewportRef.current;
-      const maxX = vp ? Math.max(12, vp.clientWidth - 284) : 1000;
+      const maxX = vp ? Math.max(12, vp.clientWidth - 300) : 1000;
       const maxY = vp ? Math.max(12, vp.clientHeight - 60) : 700;
       const nx = Math.max(8, Math.min(maxX, drag.origX + (e.clientX - drag.startX)));
       const ny = Math.max(8, Math.min(maxY, drag.origY + (e.clientY - drag.startY)));
@@ -3450,6 +3633,100 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [objects, groundConfig, groundTiles, backdropTone]);
 
+  // カメラ視点の自動保存・開始視点登録・呼出
+  const persistLastCameraPose = useCallback((pose: CameraPose | null) => {
+    if (!pose) return;
+    try {
+      localStorage.setItem(LAST_CAMERA_STORAGE_KEY, JSON.stringify(pose));
+    } catch {
+      // ignore storage access issues
+    }
+  }, []);
+
+  const commitLastCameraNow = useCallback(() => {
+    if (cameraSaveTimerRef.current !== null) {
+      window.clearTimeout(cameraSaveTimerRef.current);
+      cameraSaveTimerRef.current = null;
+    }
+    if (!canAutoSaveCameraRef.current) return;
+    const pose = getCurrentCameraPoseRef.current?.() ?? null;
+    persistLastCameraPose(pose);
+  }, [persistLastCameraPose]);
+
+  const scheduleLastCameraSave = useCallback(() => {
+    if (cameraSaveTimerRef.current !== null) {
+      window.clearTimeout(cameraSaveTimerRef.current);
+    }
+    cameraSaveTimerRef.current = window.setTimeout(() => {
+      cameraSaveTimerRef.current = null;
+      if (!canAutoSaveCameraRef.current) return;
+      const pose = getCurrentCameraPoseRef.current?.() ?? null;
+      persistLastCameraPose(pose);
+    }, 300);
+  }, [persistLastCameraPose]);
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      commitLastCameraNow();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      if (cameraSaveTimerRef.current !== null) {
+        window.clearTimeout(cameraSaveTimerRef.current);
+        cameraSaveTimerRef.current = null;
+      }
+    };
+  }, [commitLastCameraNow]);
+
+  const jumpToCameraPose = useCallback((pose: CameraPose) => {
+    pendingCameraGoalRef.current = { pos: pose.pos, target: pose.target };
+    if (pose.viewMode && (pose.viewMode === 'top' || pose.viewMode === '3d' || pose.viewMode === 'street')) {
+      setViewMode(pose.viewMode);
+    }
+    setPresetTrigger((c) => c + 1);
+  }, []);
+
+  const saveCurrentAsStartCamera = useCallback(() => {
+    const pose = getCurrentCameraPoseRef.current?.() ?? null;
+    if (!pose) return;
+    try {
+      localStorage.setItem(START_CAMERA_STORAGE_KEY, JSON.stringify(pose));
+      localStorage.setItem(CAMERA_STARTUP_MODE_STORAGE_KEY, 'custom');
+    } catch {
+      // ignore storage access issues
+    }
+    setSavedStartCamera(pose);
+    setCameraStartupMode('custom');
+    persistLastCameraPose(pose);
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.startViewSaved });
+  }, [persistLastCameraPose]);
+
+  const setStartupModePreference = useCallback(
+    (mode: CameraStartupMode) => {
+      if (mode === 'custom' && !savedStartCamera) {
+        setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.startViewNotSaved });
+        return;
+      }
+      setCameraStartupMode(mode);
+      try {
+        localStorage.setItem(CAMERA_STARTUP_MODE_STORAGE_KEY, mode);
+      } catch {
+        // ignore storage access issues
+      }
+      setDataMessage({
+        type: 'success',
+        text:
+          mode === 'custom'
+            ? UI_TEXT[langRef.current].msg.startViewModeCustom
+            : UI_TEXT[langRef.current].msg.startViewModeLast,
+      });
+    },
+    [savedStartCamera]
+  );
+
   // カーソル表示制御
   useEffect(() => {
     if (draggingId) {
@@ -3685,6 +3962,7 @@ export default function App() {
 
   const saveCurrentAsDefault = useCallback(() => {
     try {
+      const currentPose = getCurrentCameraPoseRef.current?.() ?? undefined;
       const payload: GardenPresetPayload = {
         version: 2,
         exportedAt: new Date().toISOString(),
@@ -3695,6 +3973,7 @@ export default function App() {
         timeOfDay,
         wallColor,
         showWall,
+        ...(currentPose ? { camera: currentPose } : {}),
       };
       localStorage.setItem(DEFAULT_PRESET_STORAGE_KEY, JSON.stringify(payload));
       setHasSavedDefault(true);
@@ -3739,12 +4018,13 @@ export default function App() {
     if (preset.timeOfDay) setTimeOfDay(preset.timeOfDay);
     if (preset.wallColor) setWallColor(preset.wallColor);
     if (typeof preset.showWall === 'boolean') setShowWall(preset.showWall);
+    if (preset.camera) jumpToCameraPose(preset.camera);
     setConfirmDialog(null);
     setDataMessage({
       type: 'success',
       text: UI_TEXT[langRef.current].msg.defaultLoaded(preset.objects.length),
     });
-  }, []);
+  }, [jumpToCameraPose]);
 
   const handleAllClearClick = useCallback(() => {
     if (objects.length === 0 && Object.keys(groundTiles).length === 0) return;
@@ -4210,6 +4490,7 @@ export default function App() {
   ]);
 
   const switchViewMode = (mode: ViewMode) => {
+    pendingCameraGoalRef.current = null;
     setViewMode(mode);
     setPresetTrigger((c) => c + 1);
   };
@@ -4261,6 +4542,7 @@ export default function App() {
 
   const exportData = () => {
     try {
+      const currentPose = getCurrentCameraPoseRef.current?.() ?? undefined;
       const payload = {
         version: 2,
         exportedAt: new Date().toISOString(),
@@ -4271,6 +4553,7 @@ export default function App() {
         timeOfDay,
         wallColor,
         showWall,
+        ...(currentPose ? { camera: currentPose } : {}),
       };
       const json = JSON.stringify(payload, null, 2);
       const blob = new Blob([json], { type: 'application/json' });
@@ -4390,6 +4673,12 @@ export default function App() {
           if (typeof raw.backdropTone === 'number' && Number.isFinite(raw.backdropTone)) {
             setBackdropTone(Math.round(clampNum(raw.backdropTone, 0, 100, DEFAULT_BACKDROP_TONE)));
           }
+          if ('camera' in raw) {
+            const importedCamera = sanitizeCameraPose(raw.camera);
+            if (importedCamera) {
+              jumpToCameraPose(importedCamera);
+            }
+          }
         }
 
         setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.importDone(sanitizedObjects.length) });
@@ -4410,6 +4699,90 @@ export default function App() {
         ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706] shadow-[inset_0_1px_2px_rgba(0,0,0,0.55)]'
         : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#e4e6eb] border-[#2e323b] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
     }`;
+
+  // 開始視点の維持・登録モジュール（折りたたみ式・横スライド開閉・HUDバー連結用）
+  const startViewControlModule = (
+    <div
+      data-no-marquee="true"
+      className="pointer-events-auto px-1 h-full flex items-center whitespace-nowrap"
+    >
+      <button
+        onClick={() => setStartViewBarOpen((open) => !open)}
+        aria-expanded={startViewBarOpen}
+        className={`flex items-center justify-center gap-0.5 px-1.5 w-[73px] h-5.5 text-[10px] font-semibold rounded-[2px] border transition-colors cursor-pointer shrink-0 ${
+          startViewBarOpen
+            ? 'bg-[#20242c] text-[#e5e7eb] border-[#383e4a]'
+            : 'bg-[#17191e] hover:bg-[#20242c] text-[#a5abb6] hover:text-[#f3f4f6] border-transparent'
+        }`}
+        title={startViewBarOpen ? t.hud.collapseStartViewTitle : t.hud.expandStartViewTitle}
+      >
+        <span>{t.hud.cameraStartupLabel}</span>
+        <ChevronRight
+          size={11}
+          className={`text-[#d97706] transition-transform duration-200 ease-out ${
+            startViewBarOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      <div
+        className={`grid transition-[grid-template-columns,opacity,margin] duration-200 ease-out ${
+          startViewBarOpen
+            ? 'grid-cols-[1fr] opacity-100 ml-1'
+            : 'grid-cols-[0fr] opacity-0 ml-0 pointer-events-none'
+        }`}
+        aria-hidden={!startViewBarOpen}
+      >
+        <div className="overflow-hidden min-w-0 flex items-center gap-1">
+          <div className="flex items-center bg-[#0d0e11] p-0.5 rounded-[2px] border border-[#252830] gap-0.5">
+            <button
+              onClick={() => setStartupModePreference('last')}
+              tabIndex={startViewBarOpen ? 0 : -1}
+              className={`flex items-center gap-1 px-1.5 h-5 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                cameraStartupMode === 'last'
+                  ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706]'
+                  : 'bg-transparent hover:bg-[#1b1d22] text-[#8e95a2] hover:text-[#e4e6eb] border-transparent'
+              }`}
+              title={t.hud.startupLastTitle}
+            >
+              <History size={10} /> {t.hud.startupLast}
+            </button>
+            <button
+              onClick={() => setStartupModePreference('custom')}
+              disabled={!savedStartCamera}
+              tabIndex={startViewBarOpen ? 0 : -1}
+              className={`flex items-center gap-1 px-1.5 h-5 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                cameraStartupMode === 'custom' && savedStartCamera
+                  ? 'bg-[#2a2e37] text-[#f4f5f7] border-[#525866] border-b-2 border-b-[#d97706]'
+                  : 'bg-transparent hover:bg-[#1b1d22] text-[#8e95a2] hover:text-[#e4e6eb] border-transparent'
+              }`}
+              title={t.hud.startupFixedTitle}
+            >
+              <Pin size={10} /> {t.hud.startupFixed}
+            </button>
+          </div>
+          <button
+            onClick={saveCurrentAsStartCamera}
+            tabIndex={startViewBarOpen ? 0 : -1}
+            className="flex items-center gap-1 px-2 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#3a3f4a] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+            title={t.hud.saveStartViewTitle}
+          >
+            <BookmarkCheck size={11} className="text-[#d97706]" /> {t.hud.saveStartView}
+          </button>
+          {savedStartCamera && (
+            <button
+              onClick={() => jumpToCameraPose(savedStartCamera)}
+              tabIndex={startViewBarOpen ? 0 : -1}
+              className="flex items-center gap-1 px-2 h-5.5 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#17191e] hover:bg-[#24272e] text-[#a5abb6] hover:text-[#f3f4f6] transition-colors cursor-pointer"
+              title={t.hud.recallStartViewTitle}
+            >
+              <LocateFixed size={11} /> {t.hud.recallStartView}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="w-full h-screen bg-[#0e0f12] text-[#dcdfe4] flex flex-col font-sans overflow-hidden select-none">
@@ -4818,7 +5191,7 @@ export default function App() {
         >
           <Canvas
             shadows
-            camera={{ position: [0, 14, 19], fov: 45 }}
+            camera={{ position: initialCameraBootstrap.initialPose?.pos ?? CAMERA_PRESETS['3d'].pos, fov: 45 }}
             gl={{
               preserveDrawingBuffer: true,
               antialias: true,
@@ -4840,6 +5213,12 @@ export default function App() {
             <CameraController
               viewMode={viewMode}
               presetTrigger={presetTrigger}
+              initialCameraPose={initialCameraBootstrap.initialPose}
+              pendingCameraGoalRef={pendingCameraGoalRef}
+              getCurrentCameraPoseRef={getCurrentCameraPoseRef}
+              canAutoSaveCamera={canAutoSaveCamera}
+              onScheduleAutoSave={scheduleLastCameraSave}
+              onCommitAutoSave={commitLastCameraNow}
               draggingId={draggingId}
               holdingObject={holdingObject}
               groundPaintActive={groundPaintMode}
@@ -5439,43 +5818,50 @@ export default function App() {
             />
           )}
 
-          {/* ビューポート左上: 編集HUD / 鑑賞HUD / 全画面シネマミニバー */}
+          {/* ビューポート左上: 編集HUD / 鑑賞HUD / 全画面シネマミニバー + 開始視点制御 */}
           {studioMode === 'edit' ? (
-            <div className="absolute top-3 left-3 z-10 pointer-events-none flex flex-col gap-1.5">
-              <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] px-3 py-1.5 shadow-md flex items-center gap-3 text-[11px]">
-                <span className="text-[#9ca3af] font-medium">{t.hud.view}</span>
-                <span className="text-[#f3f4f6] font-semibold">{viewLabels[viewMode]}</span>
-                <span className="text-[#3f4450]">|</span>
-                <span className="text-[#9ca3af] font-medium">{t.hud.mode}</span>
-                <span className={placingType || groundPaintMode || boxSelectMode ? 'text-[#f59e0b] font-semibold' : 'text-[#e5e7eb] font-medium'}>
-                  {groundPaintMode
-                    ? brushTool === 'erase'
-                      ? t.hud.groundEraser(brushSize)
-                      : t.hud.groundPaint(groundTextureLabels[brushConfig.texture], brushSize)
-                    : boxSelectMode
-                      ? t.hud.boxSelect
-                      : placingType
-                        ? t.hud.placeMode(itemNames[placingType])
-                        : selectedIds.length > 1
-                          ? t.hud.multiSelectMode(selectedIds.length)
-                          : t.hud.selectMoveMode}
-                </span>
-                {groundPaintMode && hoverCell && (
-                  <>
-                    <span className="text-[#3f4450]">|</span>
-                    <span className="font-mono tabular-nums text-[#cfd4dc]">
-                      {t.hud.cellCoord(hoverCell[0], hoverCell[1])}
-                    </span>
-                  </>
-                )}
-                {hoverPoint && placingType && (
-                  <>
-                    <span className="text-[#3f4450]">|</span>
-                    <span className="font-mono tabular-nums text-[#cfd4dc]">
-                      X {hoverPoint[0].toFixed(1)}{hoverPoint[1] > 0.01 ? ` · Y ${hoverPoint[1].toFixed(2)}` : ''} / Z {hoverPoint[2].toFixed(1)}
-                    </span>
-                  </>
-                )}
+            <div className="absolute top-3 left-3 z-10 pointer-events-none">
+              <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] h-7 shadow-md flex items-center whitespace-nowrap">
+                <div className="px-2 min-w-[204px] flex items-center gap-1.5 text-[11px]">
+                  <span className="text-[#9ca3af] font-medium">{t.hud.view}</span>
+                  <span className="text-[#f3f4f6] font-semibold">{viewLabels[viewMode]}</span>
+                  <span className="text-[#3f4450]">|</span>
+                  <span className="text-[#9ca3af] font-medium">{t.hud.mode}</span>
+                  <span className={placingType || groundPaintMode || boxSelectMode ? 'text-[#f59e0b] font-semibold' : 'text-[#e5e7eb] font-medium'}>
+                    {groundPaintMode
+                      ? brushTool === 'erase'
+                        ? t.hud.groundEraser(brushSize)
+                        : t.hud.groundPaint(groundTextureLabels[brushConfig.texture], brushSize)
+                      : boxSelectMode
+                        ? t.hud.boxSelect
+                        : placingType
+                          ? t.hud.placeMode(itemNames[placingType])
+                          : selectedIds.length > 1
+                            ? t.hud.multiSelectMode(selectedIds.length)
+                            : t.hud.selectMoveMode}
+                  </span>
+                  {groundPaintMode && hoverCell && (
+                    <>
+                      <span className="text-[#3f4450]">|</span>
+                      <span className="font-mono tabular-nums text-[#cfd4dc]">
+                        {t.hud.cellCoord(hoverCell[0], hoverCell[1])}
+                      </span>
+                    </>
+                  )}
+                  {hoverPoint && placingType && (
+                    <>
+                      <span className="text-[#3f4450]">|</span>
+                      <span className="font-mono tabular-nums text-[#cfd4dc]">
+                        X {hoverPoint[0].toFixed(1)}{hoverPoint[1] > 0.01 ? ` · Y ${hoverPoint[1].toFixed(2)}` : ''} / Z {hoverPoint[2].toFixed(1)}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="w-px self-stretch bg-[#2c3038] shrink-0" />
+
+                {/* 開始視点の維持・登録モジュール */}
+                {startViewControlModule}
               </div>
             </div>
           ) : showcaseHideHud ? (
@@ -5512,22 +5898,31 @@ export default function App() {
               </button>
             </div>
           ) : (
-            <div className="absolute top-3 left-3 z-10 flex flex-col gap-1.5 pointer-events-none">
-              <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] px-3 py-1.5 shadow-md flex items-center gap-3 text-[11px]">
-                <span className="text-[#9ca3af] font-medium">{t.hud.cameraLabel}</span>
-                <span className="text-[#f3f4f6] font-semibold">{showcaseCameraLabels[showcaseCameraMode]}</span>
-                <span className="text-[#3f4450]">|</span>
-                <span className="text-[#9ca3af] font-medium">{t.hud.activeLabel}</span>
-                <span className="font-mono tabular-nums text-[#cfd4dc]">
-                  {t.hud.actorRatio(
-                    actorObjects.filter((a) => a.motion && a.motion.kind !== 'none').length,
-                    actorObjects.length
+            <div className="absolute top-3 left-3 z-10 pointer-events-none">
+              <div className="bg-[#121418]/92 border border-[#2c3038] rounded-[2px] h-7 shadow-md flex items-center whitespace-nowrap">
+                <div className="px-2 min-w-[204px] flex items-center gap-1.5 text-[11px]">
+                  <span className="text-[#9ca3af] font-medium">{t.hud.cameraLabel}</span>
+                  <span className="text-[#f3f4f6] font-semibold">{showcaseCameraLabels[showcaseCameraMode]}</span>
+                  <span className="text-[#3f4450]">|</span>
+                  <span className="text-[#9ca3af] font-medium">{t.hud.activeLabel}</span>
+                  <span className="font-mono tabular-nums text-[#cfd4dc]">
+                    {t.hud.actorRatio(
+                      actorObjects.filter((a) => a.motion && a.motion.kind !== 'none').length,
+                      actorObjects.length
+                    )}
+                  </span>
+                  {pickingRouteActorId && (
+                    <>
+                      <span className="text-[#3f4450]">|</span>
+                      <span className="text-[#f59e0b] font-semibold">{t.hud.pickingRouteBanner}</span>
+                    </>
                   )}
-                </span>
-                {pickingRouteActorId && (
+                </div>
+
+                {showcaseCameraMode === 'fixed' && (
                   <>
-                    <span className="text-[#3f4450]">|</span>
-                    <span className="text-[#f59e0b] font-semibold">{t.hud.pickingRouteBanner}</span>
+                    <div className="w-px self-stretch bg-[#2c3038] shrink-0" />
+                    {startViewControlModule}
                   </>
                 )}
               </div>
@@ -5553,7 +5948,7 @@ export default function App() {
             <div
               data-no-marquee="true"
               style={{ left: paletteWindowPos.x, top: paletteWindowPos.y }}
-              className="absolute z-20 w-[274px] bg-[#13151a]/95 border border-[#303540] rounded-[2px] shadow-2xl flex flex-col overflow-hidden"
+              className="absolute z-20 w-[288px] bg-[#13151a]/95 border border-[#303540] rounded-[2px] shadow-2xl flex flex-col overflow-hidden"
             >
               <div
                 onPointerDown={startPaletteDrag}
