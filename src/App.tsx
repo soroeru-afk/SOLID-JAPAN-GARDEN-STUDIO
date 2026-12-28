@@ -102,6 +102,8 @@ type StudioMode = 'edit' | 'showcase';
 type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
 type FollowAngle = 'back' | 'sideLeft' | 'sideRight' | 'front';
 type BgmSource = 'builtin' | 'custom';
+type BuiltinBgmTrack = 'koto' | 'springTide';
+const SPRING_TIDE_SAMPLE_URL = './assets/aistudio/BREATH_OF_THE_SPRING_TIDE_21126e06.mp3';
 type MotionKind = 'none' | 'patrol' | 'route';
 type RouteLoopMode = 'pingpong' | 'loop';
 
@@ -3871,6 +3873,7 @@ export default function App() {
   const [showcaseActorId, setShowcaseActorId] = useState<string | null>(null);
   const [bgmEnabled, setBgmEnabled] = useState<boolean>(false);
   const [bgmSource, setBgmSource] = useState<BgmSource>('builtin');
+  const [builtinBgmTrack, setBuiltinBgmTrack] = useState<BuiltinBgmTrack>('koto');
   const [bgmVolume, setBgmVolume] = useState<number>(0.55);
   const [customBgm, setCustomBgm] = useState<{ name: string; url: string } | null>(null);
   const [lang, setLang] = useState<AppLang>(() => loadInitialLang());
@@ -3910,6 +3913,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bgmFileInputRef = useRef<HTMLInputElement>(null);
   const bgmEngineRef = useRef<JapaneseGardenBgmEngine | null>(null);
+  const sampleAudioRef = useRef<HTMLAudioElement | null>(null);
   const customAudioRef = useRef<HTMLAudioElement | null>(null);
   const customBgmUrlRef = useRef<string | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -4088,36 +4092,54 @@ export default function App() {
       bgmEngineRef.current = new JapaneseGardenBgmEngine();
     }
     const engine = bgmEngineRef.current;
-    const audio = customAudioRef.current;
+    const customAudio = customAudioRef.current;
     const shouldPlay = studioMode === 'showcase' && bgmEnabled;
 
     if (!shouldPlay) {
       engine.stop();
-      if (audio) audio.pause();
+      if (sampleAudioRef.current) sampleAudioRef.current.pause();
+      if (customAudio) customAudio.pause();
       return;
     }
 
     if (bgmSource === 'custom' && customBgm) {
       engine.stop();
-      if (audio) {
-        if (audio.src !== customBgm.url) {
-          audio.src = customBgm.url;
+      if (sampleAudioRef.current) sampleAudioRef.current.pause();
+      if (customAudio) {
+        if (customAudio.src !== customBgm.url) {
+          customAudio.src = customBgm.url;
         }
-        audio.loop = true;
-        audio.volume = bgmVolume;
-        audio.play().catch(() => {
+        customAudio.loop = true;
+        customAudio.volume = bgmVolume;
+        customAudio.play().catch(() => {
           setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.audioPlaybackBlocked });
         });
       }
+    } else if (builtinBgmTrack === 'springTide') {
+      engine.stop();
+      if (customAudio) customAudio.pause();
+      if (!sampleAudioRef.current) {
+        sampleAudioRef.current = new Audio(SPRING_TIDE_SAMPLE_URL);
+      }
+      const sampleAudio = sampleAudioRef.current;
+      sampleAudio.loop = true;
+      sampleAudio.volume = bgmVolume;
+      sampleAudio.play().catch(() => {
+        setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.audioPlaybackBlocked });
+      });
     } else {
-      if (audio) audio.pause();
+      if (sampleAudioRef.current) sampleAudioRef.current.pause();
+      if (customAudio) customAudio.pause();
       engine.setVolume(bgmVolume);
       void engine.start();
     }
-  }, [studioMode, bgmEnabled, bgmSource, customBgm]);
+  }, [studioMode, bgmEnabled, bgmSource, builtinBgmTrack, customBgm]);
 
   useEffect(() => {
     bgmEngineRef.current?.setVolume(bgmVolume);
+    if (sampleAudioRef.current) {
+      sampleAudioRef.current.volume = bgmVolume;
+    }
     if (customAudioRef.current) {
       customAudioRef.current.volume = bgmVolume;
     }
@@ -4127,6 +4149,11 @@ export default function App() {
     return () => {
       bgmEngineRef.current?.dispose();
       bgmEngineRef.current = null;
+      if (sampleAudioRef.current) {
+        sampleAudioRef.current.pause();
+        sampleAudioRef.current.removeAttribute('src');
+        sampleAudioRef.current = null;
+      }
       if (customAudioRef.current) {
         customAudioRef.current.pause();
         customAudioRef.current.removeAttribute('src');
@@ -8270,7 +8297,9 @@ export default function App() {
                   {bgmEnabled
                     ? bgmSource === 'custom' && customBgm
                       ? t.showcaseDock.bgmCustom
-                      : t.showcaseDock.bgmBuiltin
+                      : builtinBgmTrack === 'springTide'
+                        ? t.showcaseDock.bgmSpringTide
+                        : t.showcaseDock.bgmBuiltin
                     : t.showcaseDock.bgmOff}
                 </button>
 
@@ -9673,7 +9702,9 @@ export default function App() {
                     ? t.showcasePanel.bgmStatusOff
                     : bgmSource === 'custom' && customBgm
                       ? t.showcasePanel.bgmStatusCustom
-                      : t.showcasePanel.bgmStatusBuiltin}
+                      : builtinBgmTrack === 'springTide'
+                        ? t.showcasePanel.bgmStatusSpringTide
+                        : t.showcasePanel.bgmStatusBuiltin}
                 </span>
               </div>
 
@@ -9703,33 +9734,52 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 pt-1 border-t border-[#24272f]">
-                <button
-                  onClick={() => setBgmSource('builtin')}
-                  className={moduleBtn(bgmSource === 'builtin')}
-                  title={t.showcasePanel.bgmBuiltinTitle}
-                >
-                  {t.showcasePanel.bgmBuiltinBtn}
-                </button>
+              <div className="pt-1.5 border-t border-[#24272f] flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[10px] text-[#8e95a2]">
+                  <span>{t.showcasePanel.bgmSampleHeading}</span>
+                  <span className="font-mono text-[#7c8391]">01 / 02</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    onClick={() => {
+                      setBuiltinBgmTrack('koto');
+                      setBgmSource('builtin');
+                    }}
+                    className={moduleBtn(bgmSource === 'builtin' && builtinBgmTrack === 'koto')}
+                    title={t.showcasePanel.bgmBuiltinTitle}
+                  >
+                    {t.showcasePanel.bgmBuiltinBtn}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setBuiltinBgmTrack('springTide');
+                      setBgmSource('builtin');
+                    }}
+                    className={moduleBtn(bgmSource === 'builtin' && builtinBgmTrack === 'springTide')}
+                    title={t.showcasePanel.bgmSpringTideTitle}
+                  >
+                    {t.showcasePanel.bgmSpringTideBtn}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-1.5 border-t border-[#24272f] flex items-center gap-1.5">
                 <button
                   onClick={() => {
                     if (customBgm) setBgmSource('custom');
                     else bgmFileInputRef.current?.click();
                   }}
-                  className={moduleBtn(bgmSource === 'custom' && Boolean(customBgm))}
+                  className={`${moduleBtn(bgmSource === 'custom' && Boolean(customBgm))} shrink-0`}
                   title={customBgm ? t.showcasePanel.bgmCustomLoadedTitle(customBgm.name) : t.showcasePanel.bgmCustomEmptyTitle}
                 >
                   <FileAudio size={12} /> {t.showcasePanel.bgmCustomBtn}
                 </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
                 <button
                   onClick={() => bgmFileInputRef.current?.click()}
-                  className="flex-1 h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#13151a] hover:bg-[#1f2228] text-[#cfd4dc] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="flex-1 h-7 px-2 text-[10px] font-medium rounded-[2px] border border-[#2e323b] bg-[#13151a] hover:bg-[#1f2228] text-[#cfd4dc] flex items-center justify-center gap-1.5 cursor-pointer transition-colors min-w-0"
                   title={t.showcasePanel.bgmUploadTitle}
                 >
-                  <Upload size={11} /> {t.showcasePanel.bgmUploadBtn}
+                  <Upload size={11} className="shrink-0" /> <span className="truncate">{t.showcasePanel.bgmUploadBtn}</span>
                 </button>
                 {customBgm && (
                   <button
