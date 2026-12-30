@@ -1016,6 +1016,8 @@ export interface GardenMaterialLibrary {
   skin: THREE.MeshStandardMaterial;
   hairBlack: THREE.MeshStandardMaterial;
   horseCoat: THREE.MeshStandardMaterial;
+  agedCedar: THREE.MeshStandardMaterial;
+  willowLeaf: THREE.MeshStandardMaterial;
 }
 
 let cachedLibrary: GardenMaterialLibrary | null = null;
@@ -1360,6 +1362,24 @@ export function getGardenMaterials(): GardenMaterialLibrary {
     baseHex: '#484f5c',
     secondaryHex: '#6a7486',
     accentHex: '#262a33',
+  });
+
+  const agedCedarTex = createPixelTextureSet({
+    seed: 722,
+    size: 32,
+    kind: 'plank',
+    baseHex: '#4e3c30',
+    secondaryHex: '#614c3d',
+    accentHex: '#2d211a',
+  });
+
+  const willowLeafTex = createPixelTextureSet({
+    seed: 723,
+    size: 32,
+    kind: 'bambooLeaf',
+    baseHex: '#599446',
+    secondaryHex: '#7bb960',
+    accentHex: '#38642b',
   });
 
   cachedLibrary = {
@@ -1748,6 +1768,24 @@ export function getGardenMaterials(): GardenMaterialLibrary {
       roughnessMap: horseCoatTex.roughnessMap,
       roughness: 0.72,
       metalness: 0.04,
+      vertexColors: true,
+    }),
+    agedCedar: new THREE.MeshStandardMaterial({
+      map: agedCedarTex.map,
+      bumpMap: agedCedarTex.bumpMap,
+      bumpScale: 0.028,
+      roughnessMap: agedCedarTex.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.02,
+      vertexColors: true,
+    }),
+    willowLeaf: new THREE.MeshStandardMaterial({
+      map: willowLeafTex.map,
+      bumpMap: willowLeafTex.bumpMap,
+      bumpScale: 0.036,
+      roughnessMap: willowLeafTex.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.0,
       vertexColors: true,
     }),
   };

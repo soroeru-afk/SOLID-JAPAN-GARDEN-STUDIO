@@ -15,7 +15,8 @@ import {
   Play, Pause, Rewind, FastForward, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
   Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify,
   History, Pin, LocateFixed, BookmarkCheck, BookmarkPlus, Pencil, Check, ArrowUp, ArrowDown, CopyPlus,
-  Folder, FolderCheck, ExternalLink
+  Folder, FolderCheck, ExternalLink,
+  Bell, DoorOpen, ShieldAlert, Warehouse, Ship, Sailboat, Anchor, Trees, Columns2, Disc
 } from 'lucide-react';
 import {
   loadPatternsFromIndexedDb,
@@ -44,7 +45,10 @@ import {
   getGardenGeometries,
   getNamakoWallGeometries,
   getBukeYashikiGeometries,
+  getSuiroGeometries,
   WallEndStyle,
+  SuiroJunctionInfo,
+  SuiroWaterQuad,
 } from './gardenModels';
 import { JapaneseGardenBgmEngine } from './japaneseBgm';
 import { BUILTIN_DEFAULT_GARDEN_DATA } from './defaultGarden';
@@ -96,7 +100,17 @@ type ObjType =
   | 'ninja'
   | 'horse'
   | 'kago'
-  | 'hashigo';
+  | 'hashigo'
+  | 'hansho'
+  | 'kidoGate'
+  | 'banya'
+  | 'nagaya'
+  | 'idobata'
+  | 'suiro'
+  | 'yanagi'
+  | 'yakatabune'
+  | 'watashibune'
+  | 'chokibune';
 
 type ViewMode = 'top' | '3d' | 'street';
 type StudioMode = 'edit' | 'showcase';
@@ -194,6 +208,16 @@ const ITEM_NAMES: Record<ObjType, string> = {
   horse: '馬',
   kago: '駕籠',
   hashigo: '梯子',
+  hansho: '半鐘',
+  kidoGate: '木戸',
+  banya: '番屋',
+  nagaya: '長屋',
+  idobata: '井戸端',
+  suiro: '水路',
+  yanagi: '柳の木',
+  yakatabune: '屋形船',
+  watashibune: '渡し船',
+  chokibune: '猪牙舟',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -229,6 +253,7 @@ const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
   'faceStone',
   'pond',
   'river',
+  'suiro',
   'bridge',
   'karesansui',
   'azumaya',
@@ -236,6 +261,13 @@ const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
   'namakoWall',
   'bukeYashiki',
   'hinomiYagura',
+  'kidoGate',
+  'banya',
+  'nagaya',
+  'idobata',
+  'yakatabune',
+  'watashibune',
+  'chokibune',
 ]);
 
 const AUTO_CLIMB_TYPES = new Set<ObjType>([
@@ -247,13 +279,19 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'horse',
   'kago',
   'hashigo',
+  'hansho',
+  'idobata',
   'lantern',
   'stone',
   'faceStone',
   'shishiodoshi',
   'tree',
   'coneTree',
+  'yanagi',
   'bambooGrove',
+  'yakatabune',
+  'watashibune',
+  'chokibune',
 ]);
 
 const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja']);
@@ -336,6 +374,7 @@ function getObstacleRadius(type: ObjType, scale: number): number {
       return 0.7 * scale;
     case 'tree':
     case 'coneTree':
+    case 'yanagi':
     case 'bambooGrove':
       return 0.85 * scale;
     case 'bambooFence':
@@ -344,6 +383,15 @@ function getObstacleRadius(type: ObjType, scale: number): number {
       return 0.95 * scale;
     case 'hashigo':
       return 0.45 * scale;
+    case 'hansho':
+      return 0.62 * scale;
+    case 'idobata':
+      return 1.08 * scale;
+    case 'yakatabune':
+      return 1.8 * scale;
+    case 'watashibune':
+    case 'chokibune':
+      return 1.35 * scale;
     default:
       return 0;
   }
@@ -382,6 +430,68 @@ function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], 
       const along = Math.abs(dx * ux + dz * uz);
       const perp = Math.abs(dx * vx + dz * vz);
       if (along < len * 0.5 + 0.55 && perp < 2.35 * s + 0.5) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'nagaya') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.85 * s + 0.45 && perp < 1.35 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'banya') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 1.55 * s + 0.45 && perp < 1.25 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'kidoGate') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      // 中央通路（along < 0.72*s）は通過可能とし、左右門柱・袖壁のみ障害物とする
+      if (along >= 0.72 * s && along < 1.62 * s + 0.35 && perp < 0.38 * s + 0.38) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'suiro') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const perp = Math.abs(dx * ux + dz * uz);
+      const along = Math.abs(dx * vx + dz * vz);
+      const halfL = getSuiroLength(o) * 0.5;
+      if (along < halfL * s + 0.35 && perp < 1.65 * s + 0.35) {
         return false;
       }
       continue;
@@ -948,6 +1058,14 @@ function SceneBridge({
         }
       }
 
+      // 屋形船の屋根が上にある場合、通常は船内甲板・座敷面(0.15〜0.65m)を優先して乗せる（忍者は屋根上可）
+      if (!preferRoof && topHit.type === 'yakatabune' && topHit.y > 0.65) {
+        const deckHit = validHits.find((h) => h.type === 'yakatabune' && h.y >= 0.15 && h.y <= 0.65);
+        if (deckHit) {
+          return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
+        }
+      }
+
       return Math.round(Math.max(0, Math.min(8.0, topHit.y)) * 100) / 100;
     };
   }, [sceneObjectsGroupRef, detectHeightRef, raycaster, originVec, downVec]);
@@ -1360,6 +1478,87 @@ function PlacementGhost({
           <>
             <mesh geometry={geos.hashigo.rails} material={ghostMat} />
             <mesh geometry={geos.hashigo.rungs} material={wireMat} />
+          </>
+        );
+      case 'hansho':
+        return (
+          <>
+            <mesh geometry={geos.hansho.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.hansho.timberFrame} material={ghostMat} />
+            <mesh geometry={geos.hansho.kawaraRoof} material={wireMat} />
+            <mesh geometry={geos.hansho.bellBrass} material={wireMat} />
+          </>
+        );
+      case 'kidoGate':
+        return (
+          <>
+            <mesh geometry={geos.kidoGate.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.kidoGate.timberFrame} material={ghostMat} />
+            <mesh geometry={geos.kidoGate.gateDoors} material={ghostMat} />
+            <mesh geometry={geos.kidoGate.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'banya':
+        return (
+          <>
+            <mesh geometry={geos.banya.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.banya.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.banya.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'nagaya':
+        return (
+          <>
+            <mesh geometry={geos.nagaya.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.nagaya.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.nagaya.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'idobata':
+        return (
+          <>
+            <mesh geometry={geos.idobata.stoneApron} material={ghostMat} />
+            <mesh geometry={geos.idobata.wellCrib} material={ghostMat} />
+            <mesh geometry={geos.idobata.timberFrame} material={wireMat} />
+          </>
+        );
+      case 'suiro':
+        return (
+          <>
+            <mesh geometry={geos.suiro.stoneBank} material={ghostMat} />
+            <mesh geometry={geos.suiro.stoneCap} material={ghostMat} />
+            <mesh geometry={geos.suiro.water} material={wireMat} />
+          </>
+        );
+      case 'yanagi':
+        return (
+          <>
+            <mesh geometry={geos.yanagi.trunk} material={ghostMat} />
+            <mesh geometry={geos.yanagi.crown} material={ghostMat} />
+            <mesh geometry={geos.yanagi.frondsMain} material={wireMat} />
+          </>
+        );
+      case 'yakatabune':
+        return (
+          <>
+            <mesh geometry={geos.yakatabune.hullWood} material={ghostMat} />
+            <mesh geometry={geos.yakatabune.shojiScreens} material={ghostMat} />
+            <mesh geometry={geos.yakatabune.roof} material={wireMat} />
+          </>
+        );
+      case 'watashibune':
+        return (
+          <>
+            <mesh geometry={geos.watashibune.hullWood} material={ghostMat} />
+            <mesh geometry={geos.watashibune.planks} material={wireMat} />
+            <mesh geometry={geos.watashibune.pole} material={wireMat} />
+          </>
+        );
+      case 'chokibune':
+        return (
+          <>
+            <mesh geometry={geos.chokibune.hullWood} material={ghostMat} />
+            <mesh geometry={geos.chokibune.awning} material={wireMat} />
           </>
         );
     }
@@ -2271,6 +2470,371 @@ function Hashigo({ position, rotation, scale, isDragging, isSelected, onPointerD
   );
 }
 
+// 27. 半鐘（町内独立型の火の見半鐘柱）
+function Hansho({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hansho, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.timberFrame} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.plankAccents} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.bellBrass} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.ironTrim} material={mats.ironDark} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.74, 0]}>
+          <boxGeometry args={[1.2, 3.5, 1.2]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 28. 木戸（江戸町木戸・潜り戸付き冠木門・夜間提灯点灯）
+function KidoGate({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().kidoGate, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.timberFrame} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.gateDoors} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.ironTrim} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0.95, 1.66, 0.45]}
+          color="#ffb84d"
+          intensity={timeOfDay === 'night' ? 2.4 : 1.0}
+          distance={6}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.44, -0.1]}>
+          <boxGeometry args={[3.26, 2.9, 1.24]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 29. 番屋（自身番屋・天水桶・刺股・夜間障子と高張提灯点灯）
+function Banya({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().banya, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiTrim} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.ironProps} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[-0.6, 1.65, 1.45]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.8 : 1.2}
+          distance={7}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.04, 1.4, 0.14]}>
+          <boxGeometry args={[3.42, 2.82, 2.74]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 30. 長屋（三軒棟割長屋・下見板壁・夜間格子障子点灯）
+function Nagaya({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().nagaya, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiUpper} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.plankDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      {isLit && (
+        <pointLight
+          position={[0, 1.38, 1.55]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 3.0 : 1.3}
+          distance={8}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.5, 0.08]}>
+          <boxGeometry args={[5.96, 3.04, 3.06]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 31. 井戸端（木組井桁・滑車釣瓶・たらい＆手桶）
+function Idobata({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().idobata, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneApron} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.mossApron} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.wellCrib} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.timberFrame} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.water} material={mats.waterPond} receiveShadow />
+      <mesh geometry={geos.ironHardware} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.bambooTrim} material={mats.bambooAged} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.15, 0]}>
+          <boxGeometry args={[2.08, 2.34, 2.08]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 32. 水路（江戸の石垣堀割水路・可変長・十字／T字／L字自動結合・係留杭・雁木対応）
+function Suiro({
+  position,
+  rotation,
+  scale,
+  suiroLength = 4.0,
+  junctionInfo,
+  isDragging,
+  isSelected,
+  onPointerDown,
+  interactive,
+}: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(
+    () => getSuiroGeometries(suiroLength, junctionInfo),
+    [suiroLength, junctionInfo]
+  );
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.soilBed} material={mats.soil} receiveShadow />
+      <mesh geometry={geos.stoneBank} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.stoneCap} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.mossBank} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.timberPilings} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.water} material={mats.waterRiver} receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.28, 0]}>
+          <boxGeometry args={[3.52, 0.58, suiroLength + 0.08]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 33. 柳の木（水辺の枝垂れ柳）
+function Yanagi({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().yanagi, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.trunk} material={mats.bark} castShadow receiveShadow />
+      <mesh geometry={geos.branches} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.crown} material={mats.willowLeaf} castShadow receiveShadow />
+      <mesh geometry={geos.frondsMain} material={mats.willowLeaf} castShadow receiveShadow />
+      <mesh geometry={geos.frondsTip} material={mats.leafHighlight} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.12, 1.78, 0]}>
+          <boxGeometry args={[2.56, 3.6, 2.48]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 34. 屋形船（平底吃水線カット構造・夜間障子＆提灯点灯）
+function Yakatabune({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().yakatabune, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.hullWood} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.deckPlanks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.lacquerTrim} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.brassTrim} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.shojiScreens} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.roof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0, 1.15, 0]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.6 : 1.1}
+          distance={6.5}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.88, -0.05]}>
+          <boxGeometry args={[1.68, 1.78, 4.65]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 35. 渡し船（平底吃水線カット構造・腰掛け板・竹竿）
+function Watashibune({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().watashibune, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.hullWood} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.planks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.strawMat} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.pole} material={mats.bambooAged} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.46, -0.05]}>
+          <boxGeometry args={[1.28, 0.94, 3.45]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 36. 猪牙舟（細身快速艇・平底吃水線カット構造・日除け苫付き）
+function Chokibune({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().chokibune, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.hullWood} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.planks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.lacquerTrim} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.brassCap} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.awning} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.bambooHoops} material={mats.bambooAged} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.54, 0]}>
+          <boxGeometry args={[0.98, 1.1, 3.85]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   samuraiHat: 1.93,
   samuraiChonmage: 1.85,
@@ -2335,6 +2899,10 @@ function getNamakoLength(obj: GardenObject, legacyDefault = 2.4): number {
 
 function getBukeYashikiLength(obj: GardenObject, defaultWidth = 5.6): number {
   return clampNum(obj.length, 5.6, 24.0, defaultWidth);
+}
+
+function getSuiroLength(obj: GardenObject, defaultLength = 4.0): number {
+  return clampNum(obj.length, 2.0, 24.0, defaultLength);
 }
 
 function computeNamakoCornerMap(objects: GardenObject[]): Record<string, NamakoCornerInfo> {
@@ -2791,6 +3359,424 @@ function snapBukeYashikiDrag(
             bestDist = dist;
             bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [ox, oz] };
           }
+        }
+      }
+    }
+  }
+
+  return bestResult ?? { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
+}
+
+// === 水路 十字交差・T字接続・L字接続・直結・磁気スナップ計算ヘルパー ===
+function computeSuiroNetworkMap(objects: GardenObject[]): Record<string, SuiroJunctionInfo> {
+  const canals = objects.filter((o) => o.type === 'suiro');
+  const result: Record<string, SuiroJunctionInfo> = {};
+  if (canals.length < 2) return result;
+
+  const meta = canals.map((c) => {
+    const scale = c.scale || 1.0;
+    const heightScale = c.heightScale ?? 1.0;
+    const len = getSuiroLength(c);
+    const halfLocal = len * 0.5;
+    const axes = getNamakoAxes(c.rotation[1]);
+    return { c, scale, heightScale, len, halfLocal, ...axes };
+  });
+
+  for (const m of meta) {
+    const halfM = m.halfLocal;
+    let leftSpanMin = -halfM;
+    let leftSpanMax = halfM;
+    let rightSpanMin = -halfM;
+    let rightSpanMax = halfM;
+    let waterSpanMin = -halfM;
+    let waterSpanMax = halfM;
+    const leftBankGaps: [number, number][] = [];
+    const rightBankGaps: [number, number][] = [];
+    const waterSkipRanges: [number, number][] = [];
+    const waterExtraQuads: SuiroWaterQuad[] = [];
+
+    const matchedEndpointIds = new Set<string>();
+
+    // 1. 端点同士のL字コーナー／直結・多方向合流ハブ判定
+    type EndPerpHit = { otherId: string; turnDir: -1 | 1; chanHalf: number; bankHalf: number };
+    const endHits: Record<'neg' | 'pos', { perps: EndPerpHit[]; hasCollinear: boolean }> = {
+      neg: { perps: [], hasCollinear: false },
+      pos: { perps: [], hasCollinear: false },
+    };
+
+    for (const other of meta) {
+      if (other.c.id === m.c.id) continue;
+      if (
+        Math.abs(m.c.position[1] - other.c.position[1]) > 0.35 ||
+        Math.abs(m.scale - other.scale) > 0.25 ||
+        Math.abs(m.heightScale - other.heightScale) > 0.25
+      ) {
+        continue;
+      }
+
+      const ratio = other.scale / m.scale;
+      const dx = other.c.position[0] - m.c.position[0];
+      const dz = other.c.position[2] - m.c.position[2];
+      const ox = (dx * m.ux + dz * m.uz) / m.scale;
+      const oz = (dx * m.vx + dz * m.vz) / m.scale;
+      const ovx = other.vx * m.ux + other.vz * m.uz;
+      const ovz = other.vx * m.vx + other.vz * m.vz;
+      const halfO = other.halfLocal * ratio;
+      const chanHalf = 1.08 * ratio;
+      const bankHalf = 1.70 * ratio;
+      const tol = (0.65 * Math.min(m.scale, other.scale)) / m.scale;
+
+      const oEnds = [
+        { x: ox - ovx * halfO, z: oz - ovz * halfO, intoX: ovx, intoZ: ovz },
+        { x: ox + ovx * halfO, z: oz + ovz * halfO, intoX: -ovx, intoZ: -ovz },
+      ];
+
+      for (const endKey of ['neg', 'pos'] as const) {
+        const targetZ = endKey === 'pos' ? halfM : -halfM;
+        for (const oe of oEnds) {
+          const dist = Math.hypot(oe.x, oe.z - targetZ);
+          if (dist < tol) {
+            if (Math.abs(ovz) < 0.22) {
+              const turnDir: -1 | 1 = oe.intoX >= 0 ? 1 : -1;
+              endHits[endKey].perps.push({ otherId: other.c.id, turnDir, chanHalf, bankHalf });
+              matchedEndpointIds.add(other.c.id);
+            } else if (Math.abs(ovz) > 0.92) {
+              const outZ = endKey === 'pos' ? 1 : -1;
+              if (outZ * oe.intoZ > 0.9) {
+                endHits[endKey].hasCollinear = true;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    for (const endKey of ['neg', 'pos'] as const) {
+      const { perps, hasCollinear } = endHits[endKey];
+      if (perps.length === 0) continue;
+      const hasLeft = perps.some((p) => p.turnDir === -1);
+      const hasRight = perps.some((p) => p.turnDir === 1);
+
+      if (!hasCollinear && perps.length === 1 && hasLeft !== hasRight) {
+        // 標準L字90度コーナー
+        const p = perps[0];
+        const isOwner = m.c.id < p.otherId;
+        const outerExt = isOwner ? p.bankHalf : p.chanHalf;
+        const innerTrim = isOwner ? p.chanHalf : p.bankHalf;
+        if (endKey === 'pos') {
+          if (p.turnDir === 1) {
+            leftSpanMax = Math.max(leftSpanMax, halfM + outerExt);
+            rightSpanMax = Math.min(rightSpanMax, halfM - innerTrim);
+          } else {
+            rightSpanMax = Math.max(rightSpanMax, halfM + outerExt);
+            leftSpanMax = Math.min(leftSpanMax, halfM - innerTrim);
+          }
+          waterSpanMax = isOwner
+            ? Math.max(waterSpanMax, halfM + p.chanHalf)
+            : Math.min(waterSpanMax, halfM - p.chanHalf);
+        } else {
+          if (p.turnDir === 1) {
+            leftSpanMin = Math.min(leftSpanMin, -halfM - outerExt);
+            rightSpanMin = Math.max(rightSpanMin, -halfM + innerTrim);
+          } else {
+            rightSpanMin = Math.min(rightSpanMin, -halfM - outerExt);
+            leftSpanMin = Math.max(leftSpanMin, -halfM + innerTrim);
+          }
+          waterSpanMin = isOwner
+            ? Math.min(waterSpanMin, -halfM - p.chanHalf)
+            : Math.max(waterSpanMin, -halfM + p.chanHalf);
+        }
+      } else {
+        // 3方向T字合流ハブまたは4方向十字端点ハブ
+        let maxChan = 1.08;
+        let minId = m.c.id;
+        for (const p of perps) {
+          if (p.chanHalf > maxChan) maxChan = p.chanHalf;
+          if (p.otherId < minId) minId = p.otherId;
+        }
+        if (endKey === 'pos') {
+          if (hasLeft) leftSpanMax = Math.min(leftSpanMax, halfM - maxChan);
+          if (hasRight) rightSpanMax = Math.min(rightSpanMax, halfM - maxChan);
+          if (!hasCollinear) {
+            if (m.c.id === minId) {
+              waterSpanMax = Math.max(waterSpanMax, halfM + maxChan);
+            } else {
+              waterSpanMax = Math.min(waterSpanMax, halfM - maxChan);
+            }
+          }
+        } else {
+          if (hasLeft) leftSpanMin = Math.max(leftSpanMin, -halfM + maxChan);
+          if (hasRight) rightSpanMin = Math.max(rightSpanMin, -halfM + maxChan);
+          if (!hasCollinear) {
+            if (m.c.id === minId) {
+              waterSpanMin = Math.min(waterSpanMin, -halfM - maxChan);
+            } else {
+              waterSpanMin = Math.max(waterSpanMin, -halfM + maxChan);
+            }
+          }
+        }
+      }
+    }
+
+    // 2. 十字交差・T字突き当て・同一直線重複の解決
+    for (const other of meta) {
+      if (other.c.id === m.c.id) continue;
+      if (matchedEndpointIds.has(other.c.id)) continue;
+      if (
+        Math.abs(m.c.position[1] - other.c.position[1]) > 0.35 ||
+        Math.abs(m.scale - other.scale) > 0.25 ||
+        Math.abs(m.heightScale - other.heightScale) > 0.25
+      ) {
+        continue;
+      }
+
+      const ratio = other.scale / m.scale;
+      const dx = other.c.position[0] - m.c.position[0];
+      const dz = other.c.position[2] - m.c.position[2];
+      const ox = (dx * m.ux + dz * m.uz) / m.scale;
+      const oz = (dx * m.vx + dz * m.vz) / m.scale;
+      const ovz = other.vx * m.vx + other.vz * m.vz;
+      const halfO = other.halfLocal * ratio;
+      const chanHalf = 1.08 * ratio;
+      const bankHalf = 1.70 * ratio;
+
+      if (Math.abs(ovz) < 0.22) {
+        const oMinX = ox - halfO;
+        const oMaxX = ox + halfO;
+
+        // 2A. 十字交差（双方が交点を跨いで貫通している）
+        if (oMinX < -1.25 && oMaxX > 1.25 && oz > -halfM + 1.25 && oz < halfM - 1.25) {
+          if (m.c.id < other.c.id) {
+            leftBankGaps.push([oz - chanHalf, oz + chanHalf]);
+            rightBankGaps.push([oz - chanHalf, oz + chanHalf]);
+          } else {
+            leftBankGaps.push([oz - bankHalf, oz + bankHalf]);
+            rightBankGaps.push([oz - bankHalf, oz + bankHalf]);
+            waterSkipRanges.push([oz - chanHalf, oz + chanHalf]);
+          }
+          continue;
+        }
+
+        // 2B. 自身がT字の幹側として相手の側面・水路へ進入している場合は手前水際でトリム
+        if (oMinX < -1.25 && oMaxX > 1.25) {
+          if (oz >= halfM - 1.25 && oz <= halfM + 1.85) {
+            if (oz - chanHalf < halfM) {
+              const trimZ = oz - chanHalf;
+              leftSpanMax = Math.min(leftSpanMax, trimZ);
+              rightSpanMax = Math.min(rightSpanMax, trimZ);
+              waterSpanMax = Math.min(waterSpanMax, trimZ);
+            }
+            continue;
+          }
+          if (oz <= -halfM + 1.25 && oz >= -halfM - 1.85) {
+            if (oz + chanHalf > -halfM) {
+              const trimZ = oz + chanHalf;
+              leftSpanMin = Math.max(leftSpanMin, trimZ);
+              rightSpanMin = Math.max(rightSpanMin, trimZ);
+              waterSpanMin = Math.max(waterSpanMin, trimZ);
+            }
+            continue;
+          }
+        }
+
+        // 2C. 自身がT字の通し側で、左岸（-X）または右岸（+X）から相手が接続
+        if (oz + chanHalf > -halfM + 0.15 && oz - chanHalf < halfM - 0.15) {
+          if (oMinX < -1.85 && oMaxX >= -1.85 && oMaxX <= 1.25) {
+            if (oMaxX < -1.64) {
+              leftBankGaps.push([oz - chanHalf, oz + chanHalf]);
+              waterExtraQuads.push({
+                xMin: Math.min(-1.10, oMaxX) - 0.02,
+                xMax: -1.06,
+                zMin: oz - chanHalf,
+                zMax: oz + chanHalf,
+              });
+            } else {
+              leftBankGaps.push([oz - bankHalf, oz + bankHalf]);
+              if (oMaxX < -1.09) {
+                waterExtraQuads.push({
+                  xMin: oMaxX - 0.02,
+                  xMax: -1.06,
+                  zMin: oz - chanHalf,
+                  zMax: oz + chanHalf,
+                });
+              }
+            }
+            continue;
+          }
+          if (oMaxX > 1.85 && oMinX >= -1.25 && oMinX <= 1.85) {
+            if (oMinX > 1.64) {
+              rightBankGaps.push([oz - chanHalf, oz + chanHalf]);
+              waterExtraQuads.push({
+                xMin: 1.06,
+                xMax: Math.max(1.10, oMinX) + 0.02,
+                zMin: oz - chanHalf,
+                zMax: oz + chanHalf,
+              });
+            } else {
+              rightBankGaps.push([oz - bankHalf, oz + bankHalf]);
+              if (oMinX > 1.09) {
+                waterExtraQuads.push({
+                  xMin: 1.06,
+                  xMax: oMinX + 0.02,
+                  zMin: oz - chanHalf,
+                  zMax: oz + chanHalf,
+                });
+              }
+            }
+            continue;
+          }
+        }
+      } else if (Math.abs(ovz) > 0.92 && Math.abs(ox) < 0.65) {
+        // 同一直線上で一部重複した場合のZファイティング回避
+        const ovA = Math.max(-halfM, oz - halfO);
+        const ovB = Math.min(halfM, oz + halfO);
+        if (ovB - ovA > 0.04 && m.c.id > other.c.id) {
+          leftBankGaps.push([ovA, ovB]);
+          rightBankGaps.push([ovA, ovB]);
+          waterSkipRanges.push([ovA, ovB]);
+        }
+      }
+    }
+
+    const hasChange =
+      Math.abs(leftSpanMin + halfM) > 0.01 ||
+      Math.abs(leftSpanMax - halfM) > 0.01 ||
+      Math.abs(rightSpanMin + halfM) > 0.01 ||
+      Math.abs(rightSpanMax - halfM) > 0.01 ||
+      Math.abs(waterSpanMin + halfM) > 0.01 ||
+      Math.abs(waterSpanMax - halfM) > 0.01 ||
+      leftBankGaps.length > 0 ||
+      rightBankGaps.length > 0 ||
+      waterSkipRanges.length > 0 ||
+      waterExtraQuads.length > 0;
+
+    if (hasChange) {
+      result[m.c.id] = {
+        leftSpanMin,
+        leftSpanMax,
+        rightSpanMin,
+        rightSpanMax,
+        leftBankGaps,
+        rightBankGaps,
+        waterSpanMin,
+        waterSpanMax,
+        waterSkipRanges,
+        waterExtraQuads,
+      };
+    }
+  }
+
+  return result;
+}
+
+function snapSuiroDrag(
+  dragged: GardenObject,
+  rawX: number,
+  rawZ: number,
+  allObjects: GardenObject[]
+): { x: number; z: number; rotY: number; snapPoint: [number, number] | null } {
+  const others = allObjects.filter((o) => o.type === 'suiro' && o.id !== dragged.id);
+  const baseRotY = dragged.rotation[1];
+  if (others.length === 0) {
+    return { x: rawX, z: rawZ, rotY: baseRotY, snapPoint: null };
+  }
+
+  const dScale = dragged.scale || 1.0;
+  const dHalf = getSuiroLength(dragged) * dScale * 0.5;
+  const dAxes = getNamakoAxes(baseRotY);
+
+  let bestDist = 0.85;
+  let bestResult: { x: number; z: number; rotY: number; snapPoint: [number, number] | null } | null = null;
+
+  const snapAngleToTarget = (curRotY: number, targetRotY: number): number => {
+    const candidates = [
+      targetRotY,
+      targetRotY + Math.PI * 0.5,
+      targetRotY + Math.PI,
+      targetRotY - Math.PI * 0.5,
+    ];
+    let bestA = curRotY;
+    let bestDiff = 0.25;
+    for (const c of candidates) {
+      const diff = Math.atan2(Math.sin(curRotY - c), Math.cos(curRotY - c));
+      if (Math.abs(diff) < bestDiff) {
+        bestDiff = Math.abs(diff);
+        bestA = c;
+      }
+    }
+    return bestA;
+  };
+
+  for (const other of others) {
+    const oScale = other.scale || 1.0;
+    const oHalf = getSuiroLength(other) * oScale * 0.5;
+    const oAxes = getNamakoAxes(other.rotation[1]);
+
+    const otherEnds: [number, number][] = [
+      [other.position[0] - oAxes.vx * oHalf, other.position[2] - oAxes.vz * oHalf],
+      [other.position[0] + oAxes.vx * oHalf, other.position[2] + oAxes.vz * oHalf],
+    ];
+
+    for (const endSign of [-1, 1] as const) {
+      const myEndX = rawX + dAxes.vx * dHalf * endSign;
+      const myEndZ = rawZ + dAxes.vz * dHalf * endSign;
+
+      // 1. 端点同士のスナップ（180度直結・90度L字コーナー）
+      for (const [ox, oz] of otherEnds) {
+        const dist = Math.hypot(myEndX - ox, myEndZ - oz);
+        if (dist < bestDist) {
+          const snappedRotY = snapAngleToTarget(baseRotY, other.rotation[1]);
+          const sAxes = getNamakoAxes(snappedRotY);
+          const centerX = ox - sAxes.vx * dHalf * endSign;
+          const centerZ = oz - sAxes.vz * dHalf * endSign;
+          bestDist = dist;
+          bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [ox, oz] };
+        }
+      }
+
+      // 2. T字護岸外縁スナップ（端点が他の水路の石垣外縁±1.70へ90度突き当たる）
+      const dxEnd = myEndX - other.position[0];
+      const dzEnd = myEndZ - other.position[2];
+      const t = dxEnd * oAxes.vx + dzEnd * oAxes.vz;
+      const signedPerp = dxEnd * oAxes.ux + dzEnd * oAxes.uz;
+      const bankOffset = 1.70 * oScale;
+      const bankDist = Math.abs(Math.abs(signedPerp) - bankOffset);
+      const dotAxis = Math.abs(dAxes.vx * oAxes.vx + dAxes.vz * oAxes.vz);
+      if (Math.abs(t) < oHalf - 1.35 * oScale && bankDist < 0.62 && bankDist < bestDist && dotAxis < 0.24) {
+        const snappedRotY = snapAngleToTarget(baseRotY, other.rotation[1]);
+        const sAxes = getNamakoAxes(snappedRotY);
+        const sideSign = signedPerp >= 0 ? 1 : -1;
+        const targetPtX = other.position[0] + oAxes.vx * t + oAxes.ux * (bankOffset * sideSign);
+        const targetPtZ = other.position[2] + oAxes.vz * t + oAxes.uz * (bankOffset * sideSign);
+        const centerX = targetPtX - sAxes.vx * dHalf * endSign;
+        const centerZ = targetPtZ - sAxes.vz * dHalf * endSign;
+        bestDist = bankDist;
+        bestResult = { x: centerX, z: centerZ, rotY: snappedRotY, snapPoint: [targetPtX, targetPtZ] };
+      }
+    }
+
+    // 3. 十字交差スナップ（中心軸が約90度で交差する場合：直角固定＋中心近接時は中心合わせ）
+    const cdx = rawX - other.position[0];
+    const cdz = rawZ - other.position[2];
+    const dotCross = Math.abs(dAxes.vx * oAxes.vx + dAxes.vz * oAxes.vz);
+    if (dotCross < 0.24) {
+      const alongO = cdx * oAxes.vx + cdz * oAxes.vz;
+      const alongD = -(cdx * dAxes.vx + cdz * dAxes.vz);
+      if (Math.abs(alongO) < oHalf - 1.15 * oScale && Math.abs(alongD) < dHalf - 1.15 * dScale) {
+        const snappedRotY = snapAngleToTarget(baseRotY, other.rotation[1]);
+        const centerDist = Math.hypot(cdx, cdz);
+        if (centerDist < 0.65 && centerDist < bestDist) {
+          bestDist = centerDist;
+          bestResult = {
+            x: other.position[0],
+            z: other.position[2],
+            rotY: snappedRotY,
+            snapPoint: [other.position[0], other.position[2]],
+          };
+        } else if (!bestResult && Math.abs(snappedRotY - baseRotY) > 1e-4) {
+          const ix = other.position[0] + oAxes.vx * alongO;
+          const iz = other.position[2] + oAxes.vz * alongO;
+          bestResult = { x: rawX, z: rawZ, rotY: snappedRotY, snapPoint: [ix, iz] };
         }
       }
     }
@@ -3472,7 +4458,11 @@ function sanitizeGardenObjectArray(rawObjects: unknown[]): GardenObject[] {
             ? typeof item.length === 'number' && Number.isFinite(item.length)
               ? Math.max(5.6, Math.min(24.0, item.length))
               : 5.6
-            : undefined;
+            : item.type === 'suiro'
+              ? typeof item.length === 'number' && Number.isFinite(item.length)
+                ? Math.max(2.0, Math.min(24.0, item.length))
+                : 4.0
+              : undefined;
       const rawPos = isNumTuple3(item.position) ? item.position : [0, 0, 0];
       const cleanMotion = sanitizeObjectMotion(item.motion, item.type as ObjType);
       return {
@@ -4037,6 +5027,7 @@ export default function App() {
 
   const namakoCornerMap = useMemo(() => computeNamakoCornerMap(objects), [objects]);
   const bukeYashikiCornerMap = useMemo(() => computeBukeYashikiCornerMap(objects), [objects]);
+  const suiroNetworkMap = useMemo(() => computeSuiroNetworkMap(objects), [objects]);
 
   const groundTileCount = useMemo(() => Object.keys(groundTiles).length, [groundTiles]);
 
@@ -5830,7 +6821,13 @@ export default function App() {
         rotation: [0, 0, 0],
         scale: baseScale,
         heightScale: 1.0,
-        ...(type === 'namakoWall' ? { length: 4.0 } : type === 'bukeYashiki' ? { length: 5.6 } : {}),
+        ...(type === 'namakoWall'
+          ? { length: 4.0 }
+          : type === 'bukeYashiki'
+            ? { length: 5.6 }
+            : type === 'suiro'
+              ? { length: 4.0 }
+              : {}),
       };
       dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, newObj] } });
       setSelectedIds([newObj.id]);
@@ -6326,7 +7323,11 @@ export default function App() {
                   ? typeof item.length === 'number' && Number.isFinite(item.length)
                     ? Math.max(5.6, Math.min(24.0, item.length))
                     : 5.6
-                  : undefined;
+                  : item.type === 'suiro'
+                    ? typeof item.length === 'number' && Number.isFinite(item.length)
+                      ? Math.max(2.0, Math.min(24.0, item.length))
+                      : 4.0
+                    : undefined;
             const rawPos = isNumTuple3(item.position) ? item.position : [0, 0, 0];
             const cleanMotion = sanitizeObjectMotion(item.motion, item.type as ObjType);
             return {
@@ -7365,11 +8366,17 @@ export default function App() {
                     const draggedObj = objects.find((o) => o.id === targetId);
                     if (!draggedObj) return;
 
-                    if (draggedObj.type === 'namakoWall' || draggedObj.type === 'bukeYashiki') {
+                    if (
+                      draggedObj.type === 'namakoWall' ||
+                      draggedObj.type === 'bukeYashiki' ||
+                      draggedObj.type === 'suiro'
+                    ) {
                       const snapped =
                         draggedObj.type === 'namakoWall'
                           ? snapNamakoWallDrag(draggedObj, nx, nz, objects)
-                          : snapBukeYashikiDrag(draggedObj, nx, nz, objects);
+                          : draggedObj.type === 'bukeYashiki'
+                            ? snapBukeYashikiDrag(draggedObj, nx, nz, objects)
+                            : snapSuiroDrag(draggedObj, nx, nz, objects);
                       setSnapCornerPoint(snapped.snapPoint);
                       dispatchHistory({
                         type: 'TRANSIENT',
@@ -7787,6 +8794,24 @@ export default function App() {
                   case 'horse': rendered = <Horse {...props} />; break;
                   case 'kago': rendered = <Kago {...props} />; break;
                   case 'hashigo': rendered = <Hashigo {...props} />; break;
+                  case 'hansho': rendered = <Hansho {...props} />; break;
+                  case 'kidoGate': rendered = <KidoGate {...props} timeOfDay={timeOfDay} />; break;
+                  case 'banya': rendered = <Banya {...props} timeOfDay={timeOfDay} />; break;
+                  case 'nagaya': rendered = <Nagaya {...props} timeOfDay={timeOfDay} />; break;
+                  case 'idobata': rendered = <Idobata {...props} />; break;
+                  case 'suiro':
+                    rendered = (
+                      <Suiro
+                        {...props}
+                        suiroLength={getSuiroLength(obj)}
+                        junctionInfo={suiroNetworkMap[obj.id]}
+                      />
+                    );
+                    break;
+                  case 'yanagi': rendered = <Yanagi {...props} />; break;
+                  case 'yakatabune': rendered = <Yakatabune {...props} timeOfDay={timeOfDay} />; break;
+                  case 'watashibune': rendered = <Watashibune {...props} />; break;
+                  case 'chokibune': rendered = <Chokibune {...props} />; break;
                   default: rendered = null;
                 }
 
@@ -8239,6 +9264,9 @@ export default function App() {
                       <button onClick={() => togglePlaceType('bambooGrove')} className={moduleBtn(placingType === 'bambooGrove')}>
                         <Sprout size={12} /> {itemNames.bambooGrove}
                       </button>
+                      <button onClick={() => togglePlaceType('yanagi')} className={moduleBtn(placingType === 'yanagi')}>
+                        <Trees size={12} /> {itemNames.yanagi}
+                      </button>
                       <button onClick={() => togglePlaceType('hill')} className={moduleBtn(placingType === 'hill')}>
                         <Mountain size={12} /> {itemNames.hill}
                       </button>
@@ -8266,8 +9294,14 @@ export default function App() {
                       <button onClick={() => togglePlaceType('river')} className={moduleBtn(placingType === 'river')}>
                         <Waves size={12} /> {itemNames.river}
                       </button>
+                      <button onClick={() => togglePlaceType('suiro')} className={moduleBtn(placingType === 'suiro')}>
+                        <Columns2 size={12} /> {itemNames.suiro}
+                      </button>
                       <button onClick={() => togglePlaceType('shishiodoshi')} className={moduleBtn(placingType === 'shishiodoshi')}>
                         <Droplets size={12} /> {itemNames.shishiodoshi}
+                      </button>
+                      <button onClick={() => togglePlaceType('idobata')} className={moduleBtn(placingType === 'idobata')}>
+                        <Disc size={12} /> {itemNames.idobata}
                       </button>
                     </div>
                   </div>
@@ -8293,8 +9327,20 @@ export default function App() {
                       <button onClick={() => togglePlaceType('bukeYashiki')} className={moduleBtn(placingType === 'bukeYashiki')}>
                         <Building2 size={12} /> {itemNames.bukeYashiki}
                       </button>
+                      <button onClick={() => togglePlaceType('nagaya')} className={moduleBtn(placingType === 'nagaya')}>
+                        <Warehouse size={12} /> {itemNames.nagaya}
+                      </button>
+                      <button onClick={() => togglePlaceType('banya')} className={moduleBtn(placingType === 'banya')}>
+                        <ShieldAlert size={12} /> {itemNames.banya}
+                      </button>
+                      <button onClick={() => togglePlaceType('kidoGate')} className={moduleBtn(placingType === 'kidoGate')}>
+                        <DoorOpen size={12} /> {itemNames.kidoGate}
+                      </button>
                       <button onClick={() => togglePlaceType('hinomiYagura')} className={moduleBtn(placingType === 'hinomiYagura')}>
                         <Flame size={12} /> {itemNames.hinomiYagura}
+                      </button>
+                      <button onClick={() => togglePlaceType('hansho')} className={moduleBtn(placingType === 'hansho')}>
+                        <Bell size={12} /> {itemNames.hansho}
                       </button>
                     </div>
                   </div>
@@ -8331,6 +9377,15 @@ export default function App() {
                       </button>
                       <button onClick={() => togglePlaceType('hashigo')} className={moduleBtn(placingType === 'hashigo')}>
                         <AlignJustify size={12} /> {itemNames.hashigo}
+                      </button>
+                      <button onClick={() => togglePlaceType('yakatabune')} className={moduleBtn(placingType === 'yakatabune')}>
+                        <Ship size={12} /> {itemNames.yakatabune}
+                      </button>
+                      <button onClick={() => togglePlaceType('watashibune')} className={moduleBtn(placingType === 'watashibune')}>
+                        <Sailboat size={12} /> {itemNames.watashibune}
+                      </button>
+                      <button onClick={() => togglePlaceType('chokibune')} className={moduleBtn(placingType === 'chokibune')}>
+                        <Anchor size={12} /> {itemNames.chokibune}
                       </button>
                     </div>
                   </div>
@@ -8729,12 +9784,19 @@ export default function App() {
                             </span>
                           </div>
 
-                          {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki') && (() => {
+                          {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki' || selectedObj.type === 'suiro') && (() => {
                             const isYashiki = selectedObj.type === 'bukeYashiki';
-                            const curLen = isYashiki ? getBukeYashikiLength(selectedObj) : getNamakoLength(selectedObj);
+                            const isSuiro = selectedObj.type === 'suiro';
+                            const curLen = isYashiki
+                              ? getBukeYashikiLength(selectedObj)
+                              : isSuiro
+                                ? getSuiroLength(selectedObj)
+                                : getNamakoLength(selectedObj);
                             return (
                               <div className="flex items-center gap-2.5">
-                                <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">{t.inspector.width}</span>
+                                <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-11">
+                                  {isSuiro ? t.inspector.length : t.inspector.width}
+                                </span>
                                 <input
                                   type="range"
                                   disabled={isLocked}
@@ -8837,7 +9899,7 @@ export default function App() {
                               </span>
                             </div>
 
-                            {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki') && (
+                            {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki' || selectedObj.type === 'suiro') && (
                               <div className="flex items-center justify-end gap-1">
                                 <button
                                   disabled={isLocked}
@@ -9223,7 +10285,9 @@ export default function App() {
                                                 ? `W ${getNamakoLength(obj).toFixed(1)}m · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`
                                                 : obj.type === 'bukeYashiki'
                                                   ? `W ${getBukeYashikiLength(obj).toFixed(1)}m · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`
-                                                  : `S ${obj.scale.toFixed(1)} · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`}
+                                                  : obj.type === 'suiro'
+                                                    ? `L ${getSuiroLength(obj).toFixed(1)}m · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`
+                                                    : `S ${obj.scale.toFixed(1)} · H ${(obj.heightScale ?? 1.0).toFixed(1)} · ${rotDeg}°`}
                                             </span>
                                           </div>
                                           <div className="text-[10px] font-mono tabular-nums text-[#7c8390]">

@@ -28,7 +28,17 @@ export type ObjType =
   | 'ninja'
   | 'horse'
   | 'kago'
-  | 'hashigo';
+  | 'hashigo'
+  | 'hansho'
+  | 'kidoGate'
+  | 'banya'
+  | 'nagaya'
+  | 'idobata'
+  | 'suiro'
+  | 'yanagi'
+  | 'yakatabune'
+  | 'watashibune'
+  | 'chokibune';
 
 export type ViewMode = 'top' | '3d' | 'street';
 export type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
@@ -75,6 +85,16 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     horse: '馬',
     kago: '駕籠',
     hashigo: '梯子',
+    hansho: '半鐘',
+    kidoGate: '木戸',
+    banya: '番屋',
+    nagaya: '長屋',
+    idobata: '井戸端',
+    suiro: '水路',
+    yanagi: '柳の木',
+    yakatabune: '屋形船',
+    watashibune: '渡し船',
+    chokibune: '猪牙舟',
   },
   en: {
     tree: 'Round Tree',
@@ -103,6 +123,16 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     horse: 'Horse',
     kago: 'Palanquin',
     hashigo: 'Ladder',
+    hansho: 'Fire Bell',
+    kidoGate: 'Ward Gate',
+    banya: 'Guardhouse',
+    nagaya: 'Rowhouse',
+    idobata: 'Town Well',
+    suiro: 'Canal',
+    yanagi: 'Willow',
+    yakatabune: 'Yakatabune',
+    watashibune: 'Ferryboat',
+    chokibune: 'Chokibune',
   },
 };
 
@@ -399,6 +429,7 @@ const JA_TEXT = {
     resetZeroTitle: '位置高さを地面(0.00m)へ戻す',
     scale: 'サイズ',
     width: '横幅',
+    length: '長さ',
     heightScale: '縦倍率',
     rotation: '回転',
     snap90: '直角補正',
@@ -836,6 +867,7 @@ const EN_TEXT: UiTextDictionary = {
     resetZeroTitle: 'Reset elevation to ground (0.00m)',
     scale: 'Scale',
     width: 'Width',
+    length: 'Length',
     heightScale: 'Height',
     rotation: 'Rotate',
     snap90: 'Snap 90°',
