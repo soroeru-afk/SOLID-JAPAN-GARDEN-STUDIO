@@ -117,12 +117,14 @@ type StudioMode = 'edit' | 'showcase';
 type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
 type FollowAngle = 'back' | 'sideLeft' | 'sideRight' | 'front';
 type BgmSource = 'builtin' | 'custom';
+const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
+const ASSET_BASE_URL = RAW_BASE_URL.endsWith('/') ? RAW_BASE_URL : `${RAW_BASE_URL}/`;
 const BUILTIN_BGM_TRACKS: { id: BuiltinBgmTrack; url: string | null }[] = [
   { id: 'koto', url: null },
-  { id: 'springTide', url: '/assets/aistudio/BREATH_OF_THE_SPRING_TIDE_21126e06.mp3' },
-  { id: 'rainEdo', url: '/assets/aistudio/RAIN_ON_THE_EDO_STREET_0ec9fdfa.mp3' },
-  { id: 'eveningRests', url: '/assets/aistudio/WHERE_THE_EVENING_RESTS_718abf0e.mp3' },
-  { id: 'cherryWood', url: '/assets/aistudio/BENEATH_THE_CHERRY_WOOD_33b6285f.mp3' },
+  { id: 'springTide', url: `${ASSET_BASE_URL}assets/aistudio/BREATH_OF_THE_SPRING_TIDE_21126e06.mp3` },
+  { id: 'rainEdo', url: `${ASSET_BASE_URL}assets/aistudio/RAIN_ON_THE_EDO_STREET_0ec9fdfa.mp3` },
+  { id: 'eveningRests', url: `${ASSET_BASE_URL}assets/aistudio/WHERE_THE_EVENING_RESTS_718abf0e.mp3` },
+  { id: 'cherryWood', url: `${ASSET_BASE_URL}assets/aistudio/BENEATH_THE_CHERRY_WOOD_33b6285f.mp3` },
 ];
 const formatAudioTime = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
