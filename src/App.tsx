@@ -8,11 +8,11 @@ import {
   Trash2, Layers, Lamp, Copy, Camera, PanelLeft, PanelRight, Box,
   Sun, Sunset, Moon, Download, Upload, Undo2, Redo2, MousePointer2,
   Map as MapIcon, Eye, Magnet, Grid3x3, Home, Droplets, Columns3,
-  Sprout, ChevronDown, ChevronRight, Paintbrush, Eraser, RotateCcw,
+  Sprout, ChevronDown, ChevronLeft, ChevronRight, Paintbrush, Eraser, RotateCcw,
   LayoutGrid, Landmark, Repeat, Building2, User, Swords, Crown, Flower2,
   AppWindow, X, Minus, Plus, GripHorizontal, Shield,
   Lock, Unlock, Scan, ArrowUpDown,
-  Play, Pause, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
+  Play, Pause, Rewind, FastForward, RotateCw, Video, Route, Compass, Maximize2, Minimize2, Navigation, Crosshair, Square,
   Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify,
   History, Pin, LocateFixed, BookmarkCheck, BookmarkPlus, Pencil, Check, ArrowUp, ArrowDown, CopyPlus,
   Folder, FolderCheck, ExternalLink
@@ -66,6 +66,7 @@ import {
   GROUND_TEXTURE_LABELS_I18N,
   GROUND_COLOR_SWATCHES_I18N,
   BACKDROP_PRESETS_I18N,
+  BuiltinBgmTrack,
 } from './i18n';
 
 // === 型定義 ===
@@ -102,8 +103,20 @@ type StudioMode = 'edit' | 'showcase';
 type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
 type FollowAngle = 'back' | 'sideLeft' | 'sideRight' | 'front';
 type BgmSource = 'builtin' | 'custom';
-type BuiltinBgmTrack = 'koto' | 'springTide';
-const SPRING_TIDE_SAMPLE_URL = './assets/aistudio/BREATH_OF_THE_SPRING_TIDE_21126e06.mp3';
+const BUILTIN_BGM_TRACKS: { id: BuiltinBgmTrack; url: string | null }[] = [
+  { id: 'koto', url: null },
+  { id: 'springTide', url: '/assets/aistudio/BREATH_OF_THE_SPRING_TIDE_21126e06.mp3' },
+  { id: 'rainEdo', url: '/assets/aistudio/RAIN_ON_THE_EDO_STREET_0ec9fdfa.mp3' },
+  { id: 'eveningRests', url: '/assets/aistudio/WHERE_THE_EVENING_RESTS_718abf0e.mp3' },
+  { id: 'cherryWood', url: '/assets/aistudio/BENEATH_THE_CHERRY_WOOD_33b6285f.mp3' },
+];
+const formatAudioTime = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '00:00';
+  const totalSec = Math.floor(seconds);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
 type MotionKind = 'none' | 'patrol' | 'route';
 type RouteLoopMode = 'pingpong' | 'loop';
 
@@ -3876,6 +3889,11 @@ export default function App() {
   const [builtinBgmTrack, setBuiltinBgmTrack] = useState<BuiltinBgmTrack>('koto');
   const [bgmVolume, setBgmVolume] = useState<number>(0.55);
   const [customBgm, setCustomBgm] = useState<{ name: string; url: string } | null>(null);
+  const [bgmProgress, setBgmProgress] = useState<{ currentTime: number; duration: number }>({
+    currentTime: 0,
+    duration: 0,
+  });
+  const [bgmSeekingTime, setBgmSeekingTime] = useState<number | null>(null);
   const [lang, setLang] = useState<AppLang>(() => loadInitialLang());
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -3914,8 +3932,11 @@ export default function App() {
   const bgmFileInputRef = useRef<HTMLInputElement>(null);
   const bgmEngineRef = useRef<JapaneseGardenBgmEngine | null>(null);
   const sampleAudioRef = useRef<HTMLAudioElement | null>(null);
+  const sampleAudioUrlRef = useRef<string | null>(null);
   const customAudioRef = useRef<HTMLAudioElement | null>(null);
   const customBgmUrlRef = useRef<string | null>(null);
+  const isScrubbingBgmRef = useRef<boolean>(false);
+  const bgmSeekingTimeRef = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const sceneObjectsGroupRef = useRef<THREE.Group | null>(null);
   const actorGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
@@ -4093,6 +4114,35 @@ export default function App() {
     }
     const engine = bgmEngineRef.current;
     const customAudio = customAudioRef.current;
+    const activeTrack =
+      BUILTIN_BGM_TRACKS.find((track) => track.id === builtinBgmTrack) ?? BUILTIN_BGM_TRACKS[0];
+
+    // 鑑賞モード中は停止中でもメタデータ（総再生時間）を読み込んで進捗ゲージを表示できるようにする
+    if (studioMode === 'showcase') {
+      if (bgmSource === 'custom' && customBgm) {
+        if (customAudio && customAudio.src !== customBgm.url) {
+          customAudio.preload = 'metadata';
+          customAudio.src = customBgm.url;
+          customAudio.currentTime = 0;
+        }
+      } else if (activeTrack.url) {
+        if (!sampleAudioRef.current) {
+          sampleAudioRef.current = new Audio();
+          sampleAudioRef.current.preload = 'metadata';
+        }
+        const sampleAudio = sampleAudioRef.current;
+        if (sampleAudioUrlRef.current !== activeTrack.url) {
+          sampleAudio.pause();
+          sampleAudio.preload = 'metadata';
+          sampleAudio.src = activeTrack.url;
+          sampleAudio.currentTime = 0;
+          sampleAudioUrlRef.current = activeTrack.url;
+          sampleAudio.load();
+          setBgmProgress({ currentTime: 0, duration: 0 });
+        }
+      }
+    }
+
     const shouldPlay = studioMode === 'showcase' && bgmEnabled;
 
     if (!shouldPlay) {
@@ -4115,13 +4165,10 @@ export default function App() {
           setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.audioPlaybackBlocked });
         });
       }
-    } else if (builtinBgmTrack === 'springTide') {
+    } else if (activeTrack.url) {
       engine.stop();
       if (customAudio) customAudio.pause();
-      if (!sampleAudioRef.current) {
-        sampleAudioRef.current = new Audio(SPRING_TIDE_SAMPLE_URL);
-      }
-      const sampleAudio = sampleAudioRef.current;
+      const sampleAudio = sampleAudioRef.current!;
       sampleAudio.loop = true;
       sampleAudio.volume = bgmVolume;
       sampleAudio.play().catch(() => {
@@ -4134,6 +4181,120 @@ export default function App() {
       void engine.start();
     }
   }, [studioMode, bgmEnabled, bgmSource, builtinBgmTrack, customBgm]);
+
+  // 再生位置・総時間の進捗ゲージ同期
+  useEffect(() => {
+    if (studioMode !== 'showcase') return;
+
+    const activeTrack =
+      BUILTIN_BGM_TRACKS.find((track) => track.id === builtinBgmTrack) ?? BUILTIN_BGM_TRACKS[0];
+
+    const syncProgress = () => {
+      let currentTime = 0;
+      let duration = 0;
+      if (bgmSource === 'custom' && customBgm) {
+        const audio = customAudioRef.current;
+        currentTime = audio?.currentTime ?? 0;
+        duration = audio && Number.isFinite(audio.duration) ? audio.duration : 0;
+      } else if (activeTrack.url) {
+        const audio = sampleAudioRef.current;
+        currentTime = audio?.currentTime ?? 0;
+        duration = audio && Number.isFinite(audio.duration) ? audio.duration : 0;
+      } else {
+        const engine = bgmEngineRef.current;
+        currentTime = engine?.getCurrentTime() ?? 0;
+        duration = engine?.getDuration() ?? 0;
+      }
+      setBgmProgress((prev) => {
+        if (Math.abs(prev.currentTime - currentTime) < 0.08 && Math.abs(prev.duration - duration) < 0.08) {
+          return prev;
+        }
+        return { currentTime, duration };
+      });
+    };
+
+    syncProgress();
+    const audioEl =
+      bgmSource === 'custom' && customBgm
+        ? customAudioRef.current
+        : activeTrack.url
+          ? sampleAudioRef.current
+          : null;
+
+    if (audioEl) {
+      audioEl.addEventListener('loadedmetadata', syncProgress);
+      audioEl.addEventListener('durationchange', syncProgress);
+      audioEl.addEventListener('timeupdate', syncProgress);
+      audioEl.addEventListener('seeked', syncProgress);
+    }
+    const timer = window.setInterval(syncProgress, 180);
+
+    return () => {
+      window.clearInterval(timer);
+      if (audioEl) {
+        audioEl.removeEventListener('loadedmetadata', syncProgress);
+        audioEl.removeEventListener('durationchange', syncProgress);
+        audioEl.removeEventListener('timeupdate', syncProgress);
+        audioEl.removeEventListener('seeked', syncProgress);
+      }
+    };
+  }, [studioMode, bgmEnabled, bgmSource, builtinBgmTrack, customBgm]);
+
+  const seekBgmTo = useCallback(
+    (seconds: number) => {
+      const safeSec = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+      const activeTrack =
+        BUILTIN_BGM_TRACKS.find((track) => track.id === builtinBgmTrack) ?? BUILTIN_BGM_TRACKS[0];
+
+      if (bgmSource === 'custom' && customBgm) {
+        const audio = customAudioRef.current;
+        if (audio) {
+          const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : safeSec;
+          const target = Math.min(maxDur, safeSec);
+          audio.currentTime = target;
+          setBgmProgress((prev) => ({ ...prev, currentTime: target }));
+        }
+      } else if (activeTrack.url) {
+        const audio = sampleAudioRef.current;
+        if (audio) {
+          const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : safeSec;
+          const target = Math.min(maxDur, safeSec);
+          audio.currentTime = target;
+          setBgmProgress((prev) => ({ ...prev, currentTime: target }));
+        }
+      } else {
+        const engine = bgmEngineRef.current;
+        if (engine) {
+          engine.seekTo(safeSec);
+          setBgmProgress({ currentTime: engine.getCurrentTime(), duration: engine.getDuration() });
+        }
+      }
+    },
+    [bgmSource, customBgm, builtinBgmTrack]
+  );
+
+  const stopBgm = useCallback(() => {
+    bgmEngineRef.current?.stop();
+    if (sampleAudioRef.current) sampleAudioRef.current.pause();
+    if (customAudioRef.current) customAudioRef.current.pause();
+    isScrubbingBgmRef.current = false;
+    bgmSeekingTimeRef.current = null;
+    setBgmSeekingTime(null);
+    seekBgmTo(0);
+    setBgmEnabled(false);
+  }, [seekBgmTo]);
+
+  const nudgeBgmBy = useCallback(
+    (deltaSeconds: number) => {
+      const baseTime = bgmSeekingTimeRef.current ?? bgmProgress.currentTime;
+      const dur =
+        Number.isFinite(bgmProgress.duration) && bgmProgress.duration > 0 ? bgmProgress.duration : 0;
+      const maxTarget = dur > 0 ? Math.max(0, dur - 0.5) : Math.max(0, baseTime + deltaSeconds);
+      const nextTime = Math.max(0, Math.min(maxTarget, baseTime + deltaSeconds));
+      seekBgmTo(nextTime);
+    },
+    [bgmProgress.currentTime, bgmProgress.duration, seekBgmTo]
+  );
 
   useEffect(() => {
     bgmEngineRef.current?.setVolume(bgmVolume);
@@ -4154,6 +4315,7 @@ export default function App() {
         sampleAudioRef.current.removeAttribute('src');
         sampleAudioRef.current = null;
       }
+      sampleAudioUrlRef.current = null;
       if (customAudioRef.current) {
         customAudioRef.current.pause();
         customAudioRef.current.removeAttribute('src');
@@ -4164,6 +4326,16 @@ export default function App() {
         customBgmUrlRef.current = null;
       }
     };
+  }, []);
+
+  const stepBuiltinBgmTrack = useCallback((delta: number) => {
+    setBuiltinBgmTrack((prev) => {
+      const idx = BUILTIN_BGM_TRACKS.findIndex((track) => track.id === prev);
+      const baseIdx = idx >= 0 ? idx : 0;
+      const nextIdx = (baseIdx + delta + BUILTIN_BGM_TRACKS.length) % BUILTIN_BGM_TRACKS.length;
+      return BUILTIN_BGM_TRACKS[nextIdx].id;
+    });
+    setBgmSource('builtin');
   }, []);
 
   const handleUploadBgmFile = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -8288,20 +8460,45 @@ export default function App() {
 
                 <div className="w-px h-5 bg-[#282b33]" />
 
-                <button
-                  onClick={() => setBgmEnabled((b) => !b)}
-                  className={moduleBtn(bgmEnabled)}
-                  title={bgmEnabled ? t.showcaseDock.bgmStopTitle : t.showcaseDock.bgmPlayTitle}
-                >
-                  {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                  {bgmEnabled
-                    ? bgmSource === 'custom' && customBgm
-                      ? t.showcaseDock.bgmCustom
-                      : builtinBgmTrack === 'springTide'
-                        ? t.showcaseDock.bgmSpringTide
-                        : t.showcaseDock.bgmBuiltin
-                    : t.showcaseDock.bgmOff}
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => setBgmEnabled((b) => !b)}
+                    className={moduleBtn(bgmEnabled)}
+                    title={bgmEnabled ? t.showcaseDock.bgmStopTitle : t.showcaseDock.bgmPlayTitle}
+                  >
+                    {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                    {t.showcaseDock.bgmOff}
+                  </button>
+                  <select
+                    value={bgmSource === 'custom' && customBgm ? '__custom__' : builtinBgmTrack}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        if (customBgm) setBgmSource('custom');
+                        return;
+                      }
+                      setBuiltinBgmTrack(val as BuiltinBgmTrack);
+                      setBgmSource('builtin');
+                    }}
+                    className={`h-7 px-2 bg-[#17191f] border rounded-[2px] text-[11px] outline-none cursor-pointer max-w-[144px] ${
+                      bgmEnabled && bgmSource === 'builtin'
+                        ? 'text-[#e5e7eb] border-[#525866] border-b-2 border-b-[#d97706]'
+                        : 'text-[#cfd4dc] border-[#2e323b]'
+                    }`}
+                    title={t.showcasePanel.bgmSelectTitle}
+                  >
+                    {BUILTIN_BGM_TRACKS.map((track, idx) => (
+                      <option key={track.id} value={track.id}>
+                        {String(idx + 1).padStart(2, '0')} / {t.showcasePanel.bgmTrackShortNames[track.id]}
+                      </option>
+                    ))}
+                    {customBgm && (
+                      <option value="__custom__">
+                        {t.showcasePanel.bgmCustomOption(customBgm.name)}
+                      </option>
+                    )}
+                  </select>
+                </div>
 
                 <button
                   onClick={() => setShowcaseHideHud(true)}
@@ -9697,68 +9894,215 @@ export default function App() {
                   <Music size={11} className="text-[#d97706]" />
                   {t.showcasePanel.bgmHeading}
                 </span>
-                <span className="text-[10px] font-mono text-[#cfd4dc]">
-                  {!bgmEnabled
-                    ? t.showcasePanel.bgmStatusOff
-                    : bgmSource === 'custom' && customBgm
+                <span className="text-[10px] font-mono text-[#cfd4dc] truncate max-w-[132px]">
+                  {bgmEnabled
+                    ? bgmSource === 'custom' && customBgm
                       ? t.showcasePanel.bgmStatusCustom
-                      : builtinBgmTrack === 'springTide'
-                        ? t.showcasePanel.bgmStatusSpringTide
-                        : t.showcasePanel.bgmStatusBuiltin}
+                      : t.showcasePanel.bgmTrackShortNames[builtinBgmTrack]
+                    : (bgmSeekingTime ?? bgmProgress.currentTime) > 0.2
+                      ? t.showcasePanel.bgmStatusPaused
+                      : t.showcasePanel.bgmStatusOff}
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setBgmEnabled((b) => !b)}
-                  className={moduleBtn(bgmEnabled)}
-                  title={t.showcasePanel.bgmToggleTitle}
-                >
-                  {bgmEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                  {bgmEnabled ? t.showcasePanel.bgmPlaying : t.showcasePanel.bgmPlayBtn}
-                </button>
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  <span className="text-[10px] text-[#9ca3af] shrink-0">{t.showcasePanel.volume}</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.02"
-                    value={bgmVolume}
-                    onChange={(e) => setBgmVolume(parseFloat(e.target.value))}
-                    className="industrial-slider flex-1"
-                  />
-                  <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-8 text-right shrink-0">
-                    {Math.round(bgmVolume * 100)}%
-                  </span>
-                </div>
+                <Volume2 size={12} className="text-[#8e95a2] shrink-0" />
+                <span className="text-[10px] text-[#9ca3af] shrink-0">{t.showcasePanel.volume}</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.02"
+                  value={bgmVolume}
+                  onChange={(e) => setBgmVolume(parseFloat(e.target.value))}
+                  className="industrial-slider flex-1"
+                />
+                <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-8 text-right shrink-0">
+                  {Math.round(bgmVolume * 100)}%
+                </span>
               </div>
 
-              <div className="pt-1.5 border-t border-[#24272f] flex flex-col gap-1">
+              {(() => {
+                const effectiveDuration =
+                  Number.isFinite(bgmProgress.duration) && bgmProgress.duration > 0
+                    ? bgmProgress.duration
+                    : 0;
+                const displayTime = bgmSeekingTime !== null ? bgmSeekingTime : bgmProgress.currentTime;
+                const progressPercent =
+                  effectiveDuration > 0
+                    ? Math.max(0, Math.min(100, (displayTime / effectiveDuration) * 100))
+                    : 0;
+                const isPausedMidTrack = !bgmEnabled && displayTime > 0.2;
+                const isStoppedAtStart = !bgmEnabled && displayTime <= 0.2;
+                const transportBtnCls = (active: boolean) =>
+                  `h-7 px-1.5 text-[10px] font-medium rounded-[2px] border flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                      : 'bg-[#15171c] hover:bg-[#22252d] text-[#c4cad4] border-[#2c303a]'
+                  }`;
+                return (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-[#8e95a2]">{t.showcasePanel.bgmProgressLabel}</span>
+                      <span className="font-mono tabular-nums text-[#cfd4dc]">
+                        {formatAudioTime(displayTime)} /{' '}
+                        {effectiveDuration > 0 ? formatAudioTime(effectiveDuration) : '--:--'}
+                      </span>
+                    </div>
+                    <div
+                      className="relative h-2.5 bg-[#0a0b0d] border border-[#2a2d35] rounded-[1px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.9)] overflow-hidden"
+                      title={t.showcasePanel.bgmSeekTitle}
+                    >
+                      <div
+                        className="h-full bg-[#d97706]/80 transition-[width] duration-75"
+                        style={{ width: `${progressPercent}%` }}
+                      />
+                      <div
+                        className="absolute top-0 bottom-0 w-[2px] bg-[#f59e0b] pointer-events-none"
+                        style={{ left: `calc(${progressPercent}% - 1px)` }}
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={effectiveDuration > 0 ? effectiveDuration : 1}
+                        step={0.1}
+                        value={Math.min(effectiveDuration > 0 ? effectiveDuration : 1, displayTime)}
+                        disabled={effectiveDuration <= 0}
+                        onPointerDown={() => {
+                          isScrubbingBgmRef.current = true;
+                          const onUp = () => {
+                            isScrubbingBgmRef.current = false;
+                            const target = bgmSeekingTimeRef.current;
+                            bgmSeekingTimeRef.current = null;
+                            setBgmSeekingTime(null);
+                            if (target !== null) {
+                              seekBgmTo(target);
+                            }
+                            window.removeEventListener('pointerup', onUp);
+                            window.removeEventListener('pointercancel', onUp);
+                          };
+                          window.addEventListener('pointerup', onUp);
+                          window.addEventListener('pointercancel', onUp);
+                        }}
+                        onChange={(e) => {
+                          const nextTime = parseFloat(e.target.value);
+                          if (isScrubbingBgmRef.current) {
+                            bgmSeekingTimeRef.current = nextTime;
+                            setBgmSeekingTime(nextTime);
+                          } else {
+                            bgmSeekingTimeRef.current = null;
+                            setBgmSeekingTime(null);
+                            seekBgmTo(nextTime);
+                          }
+                        }}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 pt-0.5">
+                      <button
+                        onClick={() => nudgeBgmBy(-10)}
+                        disabled={effectiveDuration <= 0}
+                        className={`${transportBtnCls(false)} w-[42px] shrink-0 disabled:opacity-35 disabled:pointer-events-none`}
+                        title={t.showcasePanel.bgmRewindTitle}
+                      >
+                        <Rewind size={11} />
+                        <span className="text-[9px] font-mono">-10</span>
+                      </button>
+                      <button
+                        onClick={() => setBgmEnabled(true)}
+                        className={`${transportBtnCls(bgmEnabled)} flex-1 min-w-0`}
+                        title={t.showcasePanel.bgmPlayTitle}
+                      >
+                        <Play size={11} />
+                        <span>{t.showcasePanel.bgmPlayLabel}</span>
+                      </button>
+                      <button
+                        onClick={() => setBgmEnabled(false)}
+                        className={`${transportBtnCls(isPausedMidTrack)} flex-1 min-w-0`}
+                        title={t.showcasePanel.bgmPauseTitle}
+                      >
+                        <Pause size={11} />
+                        <span>{t.showcasePanel.bgmPauseLabel}</span>
+                      </button>
+                      <button
+                        onClick={stopBgm}
+                        className={`${transportBtnCls(isStoppedAtStart)} flex-1 min-w-0`}
+                        title={t.showcasePanel.bgmStopTitle}
+                      >
+                        <Square size={10} />
+                        <span>{t.showcasePanel.bgmStopLabel}</span>
+                      </button>
+                      <button
+                        onClick={() => nudgeBgmBy(10)}
+                        disabled={effectiveDuration <= 0}
+                        className={`${transportBtnCls(false)} w-[42px] shrink-0 disabled:opacity-35 disabled:pointer-events-none`}
+                        title={t.showcasePanel.bgmForwardTitle}
+                      >
+                        <span className="text-[9px] font-mono">+10</span>
+                        <FastForward size={11} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="pt-1.5 border-t border-[#24272f] flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[10px] text-[#8e95a2]">
-                  <span>{t.showcasePanel.bgmSampleHeading}</span>
-                  <span className="font-mono text-[#7c8391]">01 / 02</span>
+                  <span>{t.showcasePanel.bgmThemeHeading}</span>
+                  <span className="font-mono text-[#7c8391]">
+                    {bgmSource === 'custom' && customBgm
+                      ? `-- / ${String(BUILTIN_BGM_TRACKS.length).padStart(2, '0')}`
+                      : `${String(
+                          Math.max(
+                            0,
+                            BUILTIN_BGM_TRACKS.findIndex((track) => track.id === builtinBgmTrack)
+                          ) + 1
+                        ).padStart(2, '0')} / ${String(BUILTIN_BGM_TRACKS.length).padStart(2, '0')}`}
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  <button
-                    onClick={() => {
-                      setBuiltinBgmTrack('koto');
+                <div className="flex items-center gap-1">
+                  <select
+                    value={bgmSource === 'custom' && customBgm ? '__custom__' : builtinBgmTrack}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        if (customBgm) setBgmSource('custom');
+                        return;
+                      }
+                      setBuiltinBgmTrack(val as BuiltinBgmTrack);
                       setBgmSource('builtin');
                     }}
-                    className={moduleBtn(bgmSource === 'builtin' && builtinBgmTrack === 'koto')}
-                    title={t.showcasePanel.bgmBuiltinTitle}
+                    className={`flex-1 min-w-0 h-7 px-2 bg-[#13151a] border rounded-[2px] text-[11px] outline-none cursor-pointer transition-colors ${
+                      bgmSource === 'builtin'
+                        ? 'text-[#e5e7eb] border-[#525866] border-b-2 border-b-[#d97706]'
+                        : 'text-[#9ca3af] border-[#2c303a]'
+                    }`}
+                    title={t.showcasePanel.bgmSelectTitle}
                   >
-                    {t.showcasePanel.bgmBuiltinBtn}
+                    {BUILTIN_BGM_TRACKS.map((track, idx) => (
+                      <option key={track.id} value={track.id}>
+                        {String(idx + 1).padStart(2, '0')} / {t.showcasePanel.bgmTrackNames[track.id]}
+                      </option>
+                    ))}
+                    {customBgm && (
+                      <option value="__custom__">
+                        {t.showcasePanel.bgmCustomOption(customBgm.name)}
+                      </option>
+                    )}
+                  </select>
+                  <button
+                    onClick={() => stepBuiltinBgmTrack(-1)}
+                    className="h-7 w-7 shrink-0 flex items-center justify-center rounded-[2px] border border-[#2c303a] bg-[#13151a] hover:bg-[#1f2228] text-[#aeb4c0] hover:text-[#e5e7eb] cursor-pointer transition-colors"
+                    title={t.showcasePanel.bgmPrevTitle}
+                  >
+                    <ChevronLeft size={13} />
                   </button>
                   <button
-                    onClick={() => {
-                      setBuiltinBgmTrack('springTide');
-                      setBgmSource('builtin');
-                    }}
-                    className={moduleBtn(bgmSource === 'builtin' && builtinBgmTrack === 'springTide')}
-                    title={t.showcasePanel.bgmSpringTideTitle}
+                    onClick={() => stepBuiltinBgmTrack(1)}
+                    className="h-7 w-7 shrink-0 flex items-center justify-center rounded-[2px] border border-[#2c303a] bg-[#13151a] hover:bg-[#1f2228] text-[#aeb4c0] hover:text-[#e5e7eb] cursor-pointer transition-colors"
+                    title={t.showcasePanel.bgmNextTitle}
                   >
-                    {t.showcasePanel.bgmSpringTideBtn}
+                    <ChevronRight size={13} />
                   </button>
                 </div>
               </div>

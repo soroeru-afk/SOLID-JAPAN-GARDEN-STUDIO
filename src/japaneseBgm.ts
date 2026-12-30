@@ -123,6 +123,7 @@ const SHAKUHACHI_PHRASES: ShakuhachiPhrase[] = [
 
 const STEP_DURATION = 0.44;
 const TOTAL_STEPS = 64;
+const LOOP_DURATION = STEP_DURATION * TOTAL_STEPS;
 
 export class JapaneseGardenBgmEngine {
   private ctx: AudioContext | null = null;
@@ -133,6 +134,8 @@ export class JapaneseGardenBgmEngine {
   private timerId: number | null = null;
   private nextStepTime = 0;
   private currentStep = 0;
+  private playbackOffsetSec = 0;
+  private playbackStartCtxTime = 0;
   private running = false;
   private volume = 0.55;
 
@@ -388,7 +391,8 @@ export class JapaneseGardenBgmEngine {
       this.masterGain.gain.linearRampToValueAtTime(this.volume, now + 0.45);
     }
 
-    this.currentStep = 0;
+    this.currentStep = Math.floor(this.playbackOffsetSec / STEP_DURATION) % TOTAL_STEPS;
+    this.playbackStartCtxTime = now + 0.08;
     this.nextStepTime = now + 0.08;
     this.schedulerTick();
     this.timerId = window.setInterval(this.schedulerTick, 110);
@@ -396,6 +400,7 @@ export class JapaneseGardenBgmEngine {
 
   public stop() {
     if (!this.running) return;
+    this.playbackOffsetSec = this.getCurrentTime();
     this.running = false;
     if (this.timerId !== null) {
       clearInterval(this.timerId);
@@ -406,6 +411,31 @@ export class JapaneseGardenBgmEngine {
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
       this.masterGain.gain.linearRampToValueAtTime(0.0001, now + 0.25);
+    }
+  }
+
+  public getDuration(): number {
+    return LOOP_DURATION;
+  }
+
+  public getCurrentTime(): number {
+    if (this.running && this.ctx) {
+      const elapsed = Math.max(0, this.ctx.currentTime - this.playbackStartCtxTime);
+      return (this.playbackOffsetSec + elapsed) % LOOP_DURATION;
+    }
+    return this.playbackOffsetSec;
+  }
+
+  public seekTo(seconds: number) {
+    const safeSec = Number.isFinite(seconds) ? seconds : 0;
+    const clamped = Math.max(0, Math.min(LOOP_DURATION - 0.01, safeSec));
+    this.playbackOffsetSec = clamped;
+    this.currentStep = Math.floor(clamped / STEP_DURATION) % TOTAL_STEPS;
+    if (this.running && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.playbackStartCtxTime = now + 0.04;
+      this.nextStepTime = now + 0.04;
+      this.schedulerTick();
     }
   }
 
