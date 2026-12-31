@@ -46,7 +46,11 @@ export type ObjType =
   | 'sobaYatai'
   | 'katsugiYatai'
   | 'furin'
-  | 'izakaya';
+  | 'izakaya'
+  | 'doshin'
+  | 'okappiki'
+  | 'kidoban'
+  | 'yomawari';
 
 export type ViewMode = 'top' | '3d' | 'street';
 export type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
@@ -111,6 +115,10 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     katsugiYatai: '担ぎ屋台',
     furin: '風鈴',
     izakaya: '居酒屋・茶屋',
+    doshin: '同心',
+    okappiki: '岡っ引き',
+    kidoban: '木戸番',
+    yomawari: '夜回り',
   },
   en: {
     tree: 'Round Tree',
@@ -157,6 +165,10 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     katsugiYatai: 'Peddler Stall',
     furin: 'Wind Chime',
     izakaya: 'Tavern & Tea Stall',
+    doshin: 'Doshin Officer',
+    okappiki: 'Okappiki Deputy',
+    kidoban: 'Ward Gatekeeper',
+    yomawari: 'Night Watchman',
   },
 };
 
@@ -686,6 +698,12 @@ const JA_TEXT = {
     importPatternsDone: (count: number, activeName: string) =>
       `インポート完了（${count}パターン読込 / 表示: ${activeName}）`,
     guidesCleared: 'ガイド線をすべて消去しました',
+    guidesClearedUnlocked: (removed: number, kept: number) =>
+      `ロックされていないガイド線${removed}本を消去しました（ロック中${kept}本は保持）`,
+    guidesAllLocked: 'すべてのガイド線がロック中のため消去できません',
+    guideLocked: 'このガイド線はロック中のため移動・変更・削除できません',
+    guidesLockedAll: (n: number) => `ガイド線（${n}本）をすべてロックしました`,
+    guidesUnlockedAll: (n: number) => `ガイド線（${n}本）のロックをすべて解除しました`,
   },
   guides: {
     windowTitle: 'ガイドライン配置・管理',
@@ -728,6 +746,17 @@ const JA_TEXT = {
     rotation: '角度',
     snap90: '90°',
     itemVisibleTitle: 'このガイド線の表示・非表示を切り替え',
+    lockBtn: 'ロック',
+    lockedBtn: 'ロック中',
+    unlockBtn: '解除',
+    lockItemTitle: 'このガイド線をロック（表示したまま位置・サイズを固定）',
+    unlockItemTitle: 'このガイド線のロックを解除',
+    lockAllBtn: '全ロック',
+    unlockAllBtn: '全解除',
+    lockAllTitle: 'すべてのガイド線をロック（表示したまま動かないように固定）',
+    unlockAllTitle: 'すべてのガイド線のロックを解除',
+    lockedBanner: 'ロック中（表示したまま位置・サイズを固定）',
+    deleteLockedTitle: 'ロック中のため削除できません（先にロックを解除してください）',
   },
 };
 
@@ -1179,6 +1208,12 @@ const EN_TEXT: UiTextDictionary = {
     importPatternsDone: (count: number, activeName: string) =>
       `Imported ${count} patterns (Active: ${activeName})`,
     guidesCleared: 'Cleared all guide lines',
+    guidesClearedUnlocked: (removed: number, kept: number) =>
+      `Cleared ${removed} unlocked guide lines (${kept} locked kept)`,
+    guidesAllLocked: 'All guide lines are locked and cannot be cleared',
+    guideLocked: 'This guide line is locked and cannot be moved, edited, or deleted',
+    guidesLockedAll: (n: number) => `Locked all ${n} guide lines`,
+    guidesUnlockedAll: (n: number) => `Unlocked all ${n} guide lines`,
   },
   guides: {
     windowTitle: 'Guide Lines',
@@ -1221,6 +1256,17 @@ const EN_TEXT: UiTextDictionary = {
     rotation: 'Angle',
     snap90: '90°',
     itemVisibleTitle: 'Toggle visibility of this guide line',
+    lockBtn: 'Lock',
+    lockedBtn: 'Locked',
+    unlockBtn: 'Unlock',
+    lockItemTitle: 'Lock this guide line (keep visible but prevent movement)',
+    unlockItemTitle: 'Unlock this guide line',
+    lockAllBtn: 'Lock All',
+    unlockAllBtn: 'Unlock All',
+    lockAllTitle: 'Lock all guide lines (keep visible but prevent movement)',
+    unlockAllTitle: 'Unlock all guide lines',
+    lockedBanner: 'Locked — visible but fixed in position and size',
+    deleteLockedTitle: 'Cannot delete while locked (unlock first)',
   },
 };
 

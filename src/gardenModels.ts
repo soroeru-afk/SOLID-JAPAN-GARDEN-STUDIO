@@ -2032,6 +2032,50 @@ export interface GardenGeometries {
     lacquerTray: THREE.BufferGeometry;
     redLantern: THREE.BufferGeometry;
   };
+  doshin: {
+    sandals: THREE.BufferGeometry;
+    hakama: THREE.BufferGeometry;
+    haori: THREE.BufferGeometry;
+    collar: THREE.BufferGeometry;
+    skin: THREE.BufferGeometry;
+    hair: THREE.BufferGeometry;
+    katana: THREE.BufferGeometry;
+    jutte: THREE.BufferGeometry;
+    tassel: THREE.BufferGeometry;
+  };
+  okappiki: {
+    sandals: THREE.BufferGeometry;
+    momohiki: THREE.BufferGeometry;
+    hanten: THREE.BufferGeometry;
+    headband: THREE.BufferGeometry;
+    sash: THREE.BufferGeometry;
+    skin: THREE.BufferGeometry;
+    hair: THREE.BufferGeometry;
+    jutte: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
+  kidoban: {
+    sandals: THREE.BufferGeometry;
+    kimono: THREE.BufferGeometry;
+    chanchanko: THREE.BufferGeometry;
+    headscarf: THREE.BufferGeometry;
+    skin: THREE.BufferGeometry;
+    hair: THREE.BufferGeometry;
+    staff: THREE.BufferGeometry;
+    lanternFrame: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
+  yomawari: {
+    sandals: THREE.BufferGeometry;
+    coat: THREE.BufferGeometry;
+    hood: THREE.BufferGeometry;
+    trim: THREE.BufferGeometry;
+    sash: THREE.BufferGeometry;
+    skin: THREE.BufferGeometry;
+    hyoshigi: THREE.BufferGeometry;
+    lanternPole: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
 }
 
 let cachedGeos: GardenGeometries | null = null;
@@ -4806,6 +4850,281 @@ export function getGardenGeometries(): GardenGeometries {
         dangoTray: buildMergedBlocks(dangoTrayBlocks, 1.4),
         lacquerTray: buildMergedBlocks(lacquerTrayBlocks, 1.4),
         redLantern: buildMergedBlocks(redLanternBlocks, 1.3),
+      };
+    })(),
+
+    doshin: (() => {
+      // === 45. 同心 (八丁堀の町方同心・藍紋付羽織＋墨袴＋十手＋大小二本差し・+Z向き) ===
+      const sandalsBlocks: BlockSpec[] = [
+        { pos: [-0.14, 0.02, 0.04], size: [0.14, 0.04, 0.25], shade: 0.94, uvSeed: 4001 },
+        { pos: [0.14, 0.02, 0.04], size: [0.14, 0.04, 0.25], shade: 0.94, uvSeed: 4002 },
+      ];
+      const hakamaBlocks: BlockSpec[] = [
+        { pos: [-0.15, 0.48, 0], size: [0.25, 0.82, 0.27], shade: 0.97, uvSeed: 4010 },
+        { pos: [0.15, 0.48, 0], size: [0.25, 0.82, 0.27], shade: 0.99, uvSeed: 4011 },
+        { pos: [0, 0.8, 0], size: [0.49, 0.28, 0.27], shade: 1.0, uvSeed: 4012 },
+      ];
+      const haoriBlocks: BlockSpec[] = [
+        // 藍の羽織（背中・前身頃・袖・右腕構え）
+        { pos: [0, 1.08, -0.06], size: [0.49, 0.66, 0.18], shade: 0.96, uvSeed: 4020 },
+        { pos: [-0.16, 1.09, 0.08], size: [0.18, 0.64, 0.14], shade: 1.0, uvSeed: 4021 },
+        { pos: [0.16, 1.09, 0.08], size: [0.18, 0.64, 0.14], shade: 1.0, uvSeed: 4022 },
+        { pos: [-0.32, 1.17, 0.01], size: [0.18, 0.45, 0.25], shade: 0.97, uvSeed: 4023 },
+        { pos: [0.32, 1.18, 0.08], size: [0.18, 0.36, 0.28], rot: [-0.32, 0, 0], shade: 0.98, uvSeed: 4024 },
+      ];
+      const collarBlocks: BlockSpec[] = [
+        // 白半衿・羽織紐・胸家紋・白足袋先
+        { pos: [0, 1.24, 0.07], size: [0.18, 0.34, 0.13], shade: 1.0, uvSeed: 4030 },
+        { pos: [0, 1.18, 0.16], size: [0.18, 0.04, 0.03], shade: 1.04, uvSeed: 4031 },
+        { pos: [-0.16, 1.28, 0.16], size: [0.055, 0.055, 0.02], shade: 1.06, uvSeed: 4032 },
+        { pos: [0.16, 1.28, 0.16], size: [0.055, 0.055, 0.02], shade: 1.06, uvSeed: 4033 },
+        { pos: [-0.14, 0.06, 0.07], size: [0.12, 0.06, 0.18], shade: 1.02, uvSeed: 4034 },
+        { pos: [0.14, 0.06, 0.07], size: [0.12, 0.06, 0.18], shade: 1.02, uvSeed: 4035 },
+      ];
+      const skinBlocks: BlockSpec[] = [
+        { pos: [0, 1.44, 0.01], size: [0.15, 0.1, 0.15], shade: 0.96, uvSeed: 4040 },
+        { pos: [0, 1.58, 0.02], size: [0.24, 0.24, 0.24], shade: 1.0, uvSeed: 4041 },
+        { pos: [0, 1.56, 0.15], size: [0.05, 0.07, 0.04], shade: 1.02, uvSeed: 4042 },
+        { pos: [0, 1.71, 0.05], size: [0.14, 0.04, 0.16], shade: 0.95, uvSeed: 4043 },
+        { pos: [-0.31, 0.92, 0.08], size: [0.1, 0.1, 0.1], shade: 0.98, uvSeed: 4044 },
+        { pos: [0.31, 1.02, 0.2], size: [0.1, 0.1, 0.1], shade: 0.99, uvSeed: 4045 },
+      ];
+      const hairBlocks: BlockSpec[] = [
+        { pos: [-0.12, 1.62, 0], size: [0.05, 0.18, 0.24], shade: 1.0, uvSeed: 4050 },
+        { pos: [0.12, 1.62, 0], size: [0.05, 0.18, 0.24], shade: 1.0, uvSeed: 4051 },
+        { pos: [0, 1.61, -0.1], size: [0.25, 0.22, 0.08], shade: 0.96, uvSeed: 4052 },
+        { pos: [0, 1.71, -0.07], size: [0.11, 0.08, 0.08], shade: 0.98, uvSeed: 4053 },
+        { pos: [0, 1.75, 0.02], size: [0.08, 0.07, 0.2], shade: 1.04, uvSeed: 4054 },
+      ];
+      const katanaBlocks: BlockSpec[] = [
+        { pos: [-0.27, 0.94, 0.02], size: [0.06, 0.06, 0.86], rot: [0.36, 0.12, 0], shade: 0.98, uvSeed: 4060 },
+        { pos: [-0.25, 0.96, 0.06], size: [0.05, 0.05, 0.54], rot: [0.26, 0.16, 0], shade: 1.02, uvSeed: 4061 },
+        { pos: [-0.23, 1.07, 0.34], size: [0.09, 0.09, 0.03], rot: [0.36, 0.12, 0], shade: 1.08, uvSeed: 4062 },
+      ];
+      const jutteBlocks: BlockSpec[] = [
+        // 右手に構えた鉄十手（棒身＋逆鉤）
+        { pos: [0.32, 1.09, 0.4], size: [0.04, 0.04, 0.44], rot: [-0.42, 0, 0], shade: 1.05, uvSeed: 4070 },
+        { pos: [0.32, 1.08, 0.32], size: [0.03, 0.08, 0.04], rot: [-0.42, 0, 0], shade: 1.08, uvSeed: 4071 },
+      ];
+      const tasselBlocks: BlockSpec[] = [
+        // 十手握り尻の朱房
+        { pos: [0.32, 0.93, 0.18], size: [0.05, 0.12, 0.05], shade: 1.0, uvSeed: 4075 },
+      ];
+      return {
+        sandals: buildMergedBlocks(sandalsBlocks, 1.4),
+        hakama: buildMergedBlocks(hakamaBlocks, 1.3),
+        haori: buildMergedBlocks(haoriBlocks, 1.3),
+        collar: buildMergedBlocks(collarBlocks, 1.5),
+        skin: buildMergedBlocks(skinBlocks, 1.6),
+        hair: buildMergedBlocks(hairBlocks, 1.6),
+        katana: buildMergedBlocks(katanaBlocks, 1.6),
+        jutte: buildMergedBlocks(jutteBlocks, 1.6),
+        tassel: buildMergedBlocks(tasselBlocks, 1.5),
+      };
+    })(),
+
+    okappiki: (() => {
+      // === 46. 岡っ引き (御用聞き・藍半纏＋白鉢巻＋朱房十手＋手提げ御用提灯・+Z向き) ===
+      const sandalsBlocks: BlockSpec[] = [
+        // 草鞋＆脚絆
+        { pos: [-0.14, 0.025, 0.04], size: [0.13, 0.05, 0.25], shade: 0.94, uvSeed: 4101 },
+        { pos: [0.14, 0.025, 0.04], size: [0.13, 0.05, 0.25], shade: 0.94, uvSeed: 4102 },
+        { pos: [-0.14, 0.19, 0], size: [0.14, 0.26, 0.15], shade: 0.98, uvSeed: 4103 },
+        { pos: [0.14, 0.19, 0], size: [0.14, 0.26, 0.15], shade: 0.98, uvSeed: 4104 },
+      ];
+      const momohikiBlocks: BlockSpec[] = [
+        // 細身の股引（ももひき）
+        { pos: [-0.14, 0.56, 0], size: [0.17, 0.52, 0.18], shade: 0.97, uvSeed: 4110 },
+        { pos: [0.14, 0.56, 0], size: [0.17, 0.52, 0.18], shade: 0.99, uvSeed: 4111 },
+        { pos: [0, 0.82, 0], size: [0.42, 0.2, 0.24], shade: 1.0, uvSeed: 4112 },
+      ];
+      const hantenBlocks: BlockSpec[] = [
+        // 藍の半纏＋前垂れ＋左右腕
+        { pos: [0, 1.13, 0], size: [0.46, 0.52, 0.26], shade: 0.98, uvSeed: 4120 },
+        { pos: [0, 0.72, 0.12], size: [0.34, 0.34, 0.04], shade: 0.95, uvSeed: 4121 },
+        { pos: [-0.3, 1.17, 0.06], size: [0.15, 0.38, 0.18], rot: [-0.26, 0, -0.06], shade: 0.96, uvSeed: 4122 },
+        { pos: [0.3, 1.18, 0.08], size: [0.15, 0.36, 0.18], rot: [-0.36, 0, 0.06], shade: 0.96, uvSeed: 4123 },
+      ];
+      const headbandBlocks: BlockSpec[] = [
+        // 粋な白手拭い鉢巻＋白半衿
+        { pos: [0, 1.63, 0.02], size: [0.26, 0.06, 0.26], shade: 1.02, uvSeed: 4130 },
+        { pos: [0, 1.62, -0.14], size: [0.1, 0.08, 0.06], shade: 0.98, uvSeed: 4131 },
+        { pos: [0, 1.35, 0.11], size: [0.18, 0.16, 0.07], shade: 1.0, uvSeed: 4132 },
+      ];
+      const sashBlocks: BlockSpec[] = [
+        // 朱色の細帯＋十手の朱房
+        { pos: [0, 0.92, 0], size: [0.48, 0.09, 0.28], shade: 0.98, uvSeed: 4140 },
+        { pos: [0.31, 0.95, 0.18], size: [0.05, 0.12, 0.05], shade: 1.02, uvSeed: 4141 },
+      ];
+      const skinBlocks: BlockSpec[] = [
+        { pos: [0, 1.43, 0.01], size: [0.15, 0.1, 0.15], shade: 0.96, uvSeed: 4150 },
+        { pos: [0, 1.56, 0.02], size: [0.23, 0.23, 0.23], shade: 1.0, uvSeed: 4151 },
+        { pos: [0, 1.54, 0.14], size: [0.05, 0.07, 0.04], shade: 1.02, uvSeed: 4152 },
+        { pos: [0, 1.69, 0.05], size: [0.13, 0.035, 0.14], shade: 0.95, uvSeed: 4153 },
+        { pos: [-0.31, 0.98, 0.17], size: [0.1, 0.1, 0.1], shade: 0.98, uvSeed: 4154 },
+        { pos: [0.31, 1.02, 0.2], size: [0.1, 0.1, 0.1], shade: 0.99, uvSeed: 4155 },
+      ];
+      const hairBlocks: BlockSpec[] = [
+        { pos: [-0.115, 1.58, 0], size: [0.045, 0.14, 0.22], shade: 1.0, uvSeed: 4160 },
+        { pos: [0.115, 1.58, 0], size: [0.045, 0.14, 0.22], shade: 1.0, uvSeed: 4161 },
+        { pos: [0, 1.58, -0.09], size: [0.24, 0.18, 0.08], shade: 0.96, uvSeed: 4162 },
+        { pos: [0, 1.69, -0.06], size: [0.1, 0.07, 0.07], shade: 0.98, uvSeed: 4163 },
+        { pos: [0, 1.72, 0.02], size: [0.075, 0.06, 0.18], shade: 1.04, uvSeed: 4164 },
+      ];
+      const jutteBlocks: BlockSpec[] = [
+        // 右手の鉄十手＋左手に持つ手提げ御用提灯の柄と口輪
+        { pos: [0.31, 1.1, 0.41], size: [0.04, 0.04, 0.44], rot: [-0.42, 0, 0], shade: 1.04, uvSeed: 4170 },
+        { pos: [0.31, 1.09, 0.33], size: [0.03, 0.08, 0.04], rot: [-0.42, 0, 0], shade: 1.08, uvSeed: 4171 },
+        // 左手の御用提灯持ち手棒＋上下口輪
+        { pos: [-0.31, 0.99, 0.28], size: [0.035, 0.035, 0.32], shade: 0.98, uvSeed: 4172 },
+        { pos: [-0.31, 0.9, 0.42], size: [0.14, 0.035, 0.14], shade: 1.0, uvSeed: 4173 },
+        { pos: [-0.31, 0.6, 0.42], size: [0.14, 0.035, 0.14], shade: 1.0, uvSeed: 4174 },
+      ];
+      const lanternGlowBlocks: BlockSpec[] = [
+        // 小型の御用手提げ提灯火袋
+        { pos: [-0.31, 0.75, 0.42], size: [0.17, 0.26, 0.17], shade: 1.0, uvSeed: 4180 },
+      ];
+      return {
+        sandals: buildMergedBlocks(sandalsBlocks, 1.4),
+        momohiki: buildMergedBlocks(momohikiBlocks, 1.3),
+        hanten: buildMergedBlocks(hantenBlocks, 1.3),
+        headband: buildMergedBlocks(headbandBlocks, 1.5),
+        sash: buildMergedBlocks(sashBlocks, 1.4),
+        skin: buildMergedBlocks(skinBlocks, 1.6),
+        hair: buildMergedBlocks(hairBlocks, 1.6),
+        jutte: buildMergedBlocks(jutteBlocks, 1.6),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
+      };
+    })(),
+
+    kidoban: (() => {
+      // === 47. 木戸番 (町木戸の番太郎・茶綿入れちゃんちゃんこ＋手拭い頬被り＋六尺棒＋提灯・+Z向き) ===
+      const sandalsBlocks: BlockSpec[] = [
+        { pos: [-0.14, 0.025, 0.04], size: [0.14, 0.05, 0.25], shade: 0.94, uvSeed: 4201 },
+        { pos: [0.14, 0.025, 0.04], size: [0.14, 0.05, 0.25], shade: 0.94, uvSeed: 4202 },
+        { pos: [-0.14, 0.18, 0], size: [0.14, 0.24, 0.15], shade: 0.98, uvSeed: 4203 },
+        { pos: [0.14, 0.18, 0], size: [0.14, 0.24, 0.15], shade: 0.98, uvSeed: 4204 },
+      ];
+      const kimonoBlocks: BlockSpec[] = [
+        // 藍の着物下衣・股引・着物袖
+        { pos: [-0.14, 0.56, 0], size: [0.19, 0.52, 0.2], shade: 0.97, uvSeed: 4210 },
+        { pos: [0.14, 0.56, 0], size: [0.19, 0.52, 0.2], shade: 0.99, uvSeed: 4211 },
+        { pos: [0, 0.82, 0], size: [0.44, 0.24, 0.25], shade: 1.0, uvSeed: 4212 },
+        { pos: [-0.31, 1.15, 0.05], size: [0.15, 0.36, 0.19], rot: [-0.22, 0, -0.06], shade: 0.96, uvSeed: 4213 },
+        { pos: [0.31, 1.15, 0.06], size: [0.15, 0.36, 0.19], rot: [-0.28, 0, 0.06], shade: 0.96, uvSeed: 4214 },
+      ];
+      const chanchankoBlocks: BlockSpec[] = [
+        // 木戸番らしい茶系の綿入れ袖無し半纏（ちゃんちゃんこ）＋腰帯
+        { pos: [0, 1.12, 0], size: [0.48, 0.54, 0.29], shade: 0.98, uvSeed: 4220 },
+        { pos: [0, 0.91, 0], size: [0.5, 0.1, 0.31], shade: 0.88, uvSeed: 4221 },
+      ];
+      const headscarfBlocks: BlockSpec[] = [
+        // 頬被り手拭い（頭頂〜両頬）＋首元の白い防寒襟巻
+        { pos: [0, 1.67, 0.01], size: [0.27, 0.08, 0.27], shade: 1.02, uvSeed: 4230 },
+        { pos: [-0.125, 1.54, 0.02], size: [0.045, 0.22, 0.2], shade: 0.98, uvSeed: 4231 },
+        { pos: [0.125, 1.54, 0.02], size: [0.045, 0.22, 0.2], shade: 0.98, uvSeed: 4232 },
+        { pos: [0, 1.55, -0.11], size: [0.25, 0.24, 0.06], shade: 0.95, uvSeed: 4233 },
+        // 首巻き手拭い
+        { pos: [0, 1.38, 0.03], size: [0.24, 0.1, 0.22], shade: 1.0, uvSeed: 4234 },
+      ];
+      const skinBlocks: BlockSpec[] = [
+        { pos: [0, 1.54, 0.03], size: [0.22, 0.21, 0.22], shade: 1.0, uvSeed: 4240 },
+        { pos: [0, 1.53, 0.15], size: [0.05, 0.07, 0.04], shade: 1.02, uvSeed: 4241 },
+        { pos: [-0.31, 0.96, 0.13], size: [0.1, 0.1, 0.1], shade: 0.98, uvSeed: 4242 },
+        { pos: [0.31, 0.97, 0.16], size: [0.1, 0.1, 0.1], shade: 0.98, uvSeed: 4243 },
+      ];
+      const hairBlocks: BlockSpec[] = [
+        { pos: [0, 1.59, 0.08], size: [0.16, 0.06, 0.06], shade: 0.96, uvSeed: 4250 },
+      ];
+      const staffBlocks: BlockSpec[] = [
+        // 右手に立てて持つ六尺番棒（地面〜1.76m）
+        { pos: [0.33, 0.88, 0.19], size: [0.055, 1.76, 0.055], shade: 1.0, uvSeed: 4260 },
+      ];
+      const lanternFrameBlocks: BlockSpec[] = [
+        // 左手の番所提灯の柄と上下口輪
+        { pos: [-0.31, 0.97, 0.24], size: [0.035, 0.035, 0.28], shade: 0.98, uvSeed: 4270 },
+        { pos: [-0.31, 0.88, 0.36], size: [0.14, 0.035, 0.14], shade: 1.0, uvSeed: 4271 },
+        { pos: [-0.31, 0.58, 0.36], size: [0.14, 0.035, 0.14], shade: 1.0, uvSeed: 4272 },
+      ];
+      const lanternGlowBlocks: BlockSpec[] = [
+        { pos: [-0.31, 0.73, 0.36], size: [0.165, 0.26, 0.165], shade: 1.0, uvSeed: 4280 },
+      ];
+      return {
+        sandals: buildMergedBlocks(sandalsBlocks, 1.4),
+        kimono: buildMergedBlocks(kimonoBlocks, 1.3),
+        chanchanko: buildMergedBlocks(chanchankoBlocks, 1.3),
+        headscarf: buildMergedBlocks(headscarfBlocks, 1.5),
+        skin: buildMergedBlocks(skinBlocks, 1.6),
+        hair: buildMergedBlocks(hairBlocks, 1.6),
+        staff: buildMergedBlocks(staffBlocks, 1.35),
+        lanternFrame: buildMergedBlocks(lanternFrameBlocks, 1.6),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
+      };
+    })(),
+
+    yomawari: (() => {
+      // === 48. 夜回り (火の用心・墨刺子半纏＋紺夜番頭巾＋朱帯＋拍子木＋前掲げ夜回り提灯・+Z向き) ===
+      const sandalsBlocks: BlockSpec[] = [
+        { pos: [-0.14, 0.025, 0.04], size: [0.13, 0.05, 0.25], shade: 0.94, uvSeed: 4301 },
+        { pos: [0.14, 0.025, 0.04], size: [0.13, 0.05, 0.25], shade: 0.94, uvSeed: 4302 },
+        { pos: [-0.14, 0.19, 0], size: [0.14, 0.26, 0.15], shade: 0.98, uvSeed: 4303 },
+        { pos: [0.14, 0.19, 0], size: [0.14, 0.26, 0.15], shade: 0.98, uvSeed: 4304 },
+      ];
+      const coatBlocks: BlockSpec[] = [
+        // 墨黒の股引＋長め刺子半纏＋腕
+        { pos: [-0.14, 0.56, 0], size: [0.18, 0.52, 0.19], shade: 0.97, uvSeed: 4310 },
+        { pos: [0.14, 0.56, 0], size: [0.18, 0.52, 0.19], shade: 0.99, uvSeed: 4311 },
+        { pos: [0, 1.06, 0], size: [0.47, 0.64, 0.27], shade: 0.98, uvSeed: 4312 },
+        { pos: [-0.3, 1.18, 0.1], size: [0.15, 0.36, 0.18], rot: [-0.52, 0, -0.05], shade: 0.96, uvSeed: 4313 },
+        { pos: [0.28, 1.18, 0.1], size: [0.15, 0.36, 0.18], rot: [-0.46, 0, 0.05], shade: 0.96, uvSeed: 4314 },
+      ];
+      const hoodBlocks: BlockSpec[] = [
+        // 紺の夜番頭巾（肩垂れ付き）
+        { pos: [0, 1.69, 0.01], size: [0.28, 0.09, 0.29], shade: 1.02, uvSeed: 4320 },
+        { pos: [-0.13, 1.54, 0], size: [0.05, 0.26, 0.24], shade: 0.98, uvSeed: 4321 },
+        { pos: [0.13, 1.54, 0], size: [0.05, 0.26, 0.24], shade: 0.98, uvSeed: 4322 },
+        { pos: [0, 1.5, -0.12], size: [0.28, 0.32, 0.07], shade: 0.95, uvSeed: 4323 },
+      ];
+      const trimBlocks: BlockSpec[] = [
+        // 白半衿＋額の白手拭いアクセント
+        { pos: [0, 1.64, 0.14], size: [0.22, 0.05, 0.03], shade: 1.03, uvSeed: 4330 },
+        { pos: [0, 1.35, 0.11], size: [0.18, 0.16, 0.07], shade: 1.0, uvSeed: 4331 },
+      ];
+      const sashBlocks: BlockSpec[] = [
+        // 朱色の腰帯（火の用心アクセント）
+        { pos: [0, 0.92, 0], size: [0.49, 0.09, 0.29], shade: 1.0, uvSeed: 4340 },
+      ];
+      const skinBlocks: BlockSpec[] = [
+        { pos: [0, 1.54, 0.03], size: [0.22, 0.22, 0.22], shade: 1.0, uvSeed: 4350 },
+        { pos: [0, 1.53, 0.15], size: [0.05, 0.07, 0.04], shade: 1.02, uvSeed: 4351 },
+        { pos: [-0.29, 1.04, 0.22], size: [0.1, 0.1, 0.1], shade: 0.98, uvSeed: 4352 },
+        { pos: [0.26, 1.05, 0.22], size: [0.1, 0.1, 0.1], shade: 0.98, uvSeed: 4353 },
+      ];
+      const hyoshigiBlocks: BlockSpec[] = [
+        // 右手付近で構える拍子木（木製2本一組）
+        { pos: [0.22, 1.07, 0.3], size: [0.045, 0.045, 0.24], rot: [0.25, 0.22, 0], shade: 1.02, uvSeed: 4360 },
+        { pos: [0.3, 1.09, 0.31], size: [0.045, 0.045, 0.24], rot: [0.22, -0.18, 0], shade: 0.96, uvSeed: 4361 },
+      ];
+      const lanternPoleBlocks: BlockSpec[] = [
+        // 左手で前方へ掲げる夜回り提灯の竿・鉤・上下口輪
+        { pos: [-0.29, 1.08, 0.34], size: [0.04, 0.04, 0.42], rot: [-0.22, 0, 0], shade: 1.0, uvSeed: 4370 },
+        { pos: [-0.29, 1.09, 0.52], size: [0.16, 0.04, 0.16], shade: 1.02, uvSeed: 4371 },
+        { pos: [-0.29, 0.71, 0.52], size: [0.16, 0.04, 0.16], shade: 1.02, uvSeed: 4372 },
+      ];
+      const lanternGlowBlocks: BlockSpec[] = [
+        // 縦長の火の用心提灯火袋
+        { pos: [-0.29, 0.9, 0.52], size: [0.19, 0.34, 0.19], shade: 1.0, uvSeed: 4380 },
+      ];
+      return {
+        sandals: buildMergedBlocks(sandalsBlocks, 1.4),
+        coat: buildMergedBlocks(coatBlocks, 1.3),
+        hood: buildMergedBlocks(hoodBlocks, 1.3),
+        trim: buildMergedBlocks(trimBlocks, 1.5),
+        sash: buildMergedBlocks(sashBlocks, 1.4),
+        skin: buildMergedBlocks(skinBlocks, 1.6),
+        hyoshigi: buildMergedBlocks(hyoshigiBlocks, 1.4),
+        lanternPole: buildMergedBlocks(lanternPoleBlocks, 1.5),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
       };
     })(),
   };

@@ -119,7 +119,11 @@ type ObjType =
   | 'sobaYatai'
   | 'katsugiYatai'
   | 'furin'
-  | 'izakaya';
+  | 'izakaya'
+  | 'doshin'
+  | 'okappiki'
+  | 'kidoban'
+  | 'yomawari';
 
 const SITE_TILE_MIN = -34;
 const SITE_TILE_MAX = 33;
@@ -244,6 +248,10 @@ const ITEM_NAMES: Record<ObjType, string> = {
   katsugiYatai: '担ぎ屋台',
   furin: '風鈴',
   izakaya: '居酒屋・茶屋',
+  doshin: '同心',
+  okappiki: '岡っ引き',
+  kidoban: '木戸番',
+  yomawari: '夜回り',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -271,6 +279,10 @@ const ACTOR_TYPES = new Set<ObjType>([
   'princess',
   'ninja',
   'horse',
+  'doshin',
+  'okappiki',
+  'kidoban',
+  'yomawari',
 ]);
 
 const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
@@ -324,6 +336,10 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'goyoChochin',
   'furin',
   'katsugiYatai',
+  'doshin',
+  'okappiki',
+  'kidoban',
+  'yomawari',
 ]);
 
 const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja']);
@@ -1534,6 +1550,38 @@ function PlacementGhost({
             <mesh geometry={geos.ninja.ninjato} material={wireMat} />
           </>
         );
+      case 'doshin':
+        return (
+          <>
+            <mesh geometry={geos.doshin.hakama} material={ghostMat} />
+            <mesh geometry={geos.doshin.haori} material={ghostMat} />
+            <mesh geometry={geos.doshin.jutte} material={wireMat} />
+          </>
+        );
+      case 'okappiki':
+        return (
+          <>
+            <mesh geometry={geos.okappiki.momohiki} material={ghostMat} />
+            <mesh geometry={geos.okappiki.hanten} material={ghostMat} />
+            <mesh geometry={geos.okappiki.lanternGlow} material={wireMat} />
+          </>
+        );
+      case 'kidoban':
+        return (
+          <>
+            <mesh geometry={geos.kidoban.kimono} material={ghostMat} />
+            <mesh geometry={geos.kidoban.chanchanko} material={ghostMat} />
+            <mesh geometry={geos.kidoban.staff} material={wireMat} />
+          </>
+        );
+      case 'yomawari':
+        return (
+          <>
+            <mesh geometry={geos.yomawari.coat} material={ghostMat} />
+            <mesh geometry={geos.yomawari.hood} material={ghostMat} />
+            <mesh geometry={geos.yomawari.lanternGlow} material={wireMat} />
+          </>
+        );
       case 'kago':
         return (
           <>
@@ -2512,6 +2560,172 @@ function Ninja({ position, rotation, scale, isDragging, isSelected, onPointerDow
   );
 }
 
+// 45. 同心（八丁堀の町方同心・藍紋付羽織＋朱房十手＋大小二本差し）
+function Doshin({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().doshin, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.hakama} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.haori} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.katana} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.jutte} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.tassel} material={mats.clothCrimson} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.93, 0.08]}>
+          <boxGeometry args={[0.9, 1.86, 0.96]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 46. 岡っ引き（御用聞き・藍半纏＋白鉢巻＋十手＋手提げ御用提灯）
+function Okappiki({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().okappiki, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.momohiki} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.hanten} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.headband} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.sash} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.jutte} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[-0.31, 0.78, 0.46]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 1.4 : 0.6}
+          distance={4.5}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.9, 0.14]}>
+          <boxGeometry args={[0.9, 1.82, 0.96]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 47. 木戸番（町木戸の番太郎・茶綿入れ半纏＋頬被り＋六尺番棒＋番所提灯）
+function Kidoban({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().kidoban, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.chanchanko} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.headscarf} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.staff} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.lanternFrame} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[-0.31, 0.76, 0.4]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 1.4 : 0.6}
+          distance={4.5}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.9, 0.08]}>
+          <boxGeometry args={[0.92, 1.82, 0.88]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 48. 夜回り（火の用心・夜番頭巾＋墨刺子半纏＋拍子木＋夜間点灯夜回り提灯）
+function Yomawari({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().yomawari, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.coat} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.hood} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.trim} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.sash} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hyoshigi} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.lanternPole} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[-0.29, 0.92, 0.56]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 1.8 : 0.8}
+          distance={5.5}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.91, 0.16]}>
+          <boxGeometry args={[0.9, 1.84, 1.02]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 // 24. 駕籠（殿様用大名駕籠）
 function Kago({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
   const [hovered, setHovered] = useState(false);
@@ -3306,6 +3520,10 @@ const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   princess: 1.77,
   ninja: 1.82,
   horse: 1.97,
+  doshin: 1.85,
+  okappiki: 1.8,
+  kidoban: 1.78,
+  yomawari: 1.84,
 };
 
 function ActorHeadMarker({ headTopY }: { headTopY: number }) {
@@ -4664,6 +4882,7 @@ interface GuideLineItem {
   rotationY: number;
   color: string;
   visible: boolean;
+  locked?: boolean;
 }
 
 const GUIDE_STORAGE_KEY = 'solid_garden_guides';
@@ -4741,8 +4960,10 @@ function GuideLinesOverlay3D({
     <group>
       {guideLines.map((guide) => {
         if (!guide.visible) return null;
+        const isLocked = Boolean(guide.locked);
+        const canInteract = interactive && !isLocked;
         const isSelected = interactive && selectedGuideId === guide.id;
-        const isDragging = interactive && draggingGuideId === guide.id;
+        const isDragging = canInteract && draggingGuideId === guide.id;
         const bars = buildGuideBars(guide);
         const thicknessMul = isSelected ? 1.55 : 1.0;
         const heightY = isSelected ? 0.022 : 0.014;
@@ -4772,7 +4993,7 @@ function GuideLinesOverlay3D({
                     <meshBasicMaterial color="#d97706" transparent opacity={0.45} depthWrite={false} />
                   </mesh>
                 )}
-                {interactive && (
+                {canInteract && (
                   <mesh
                     position={[0, 0.01, 0]}
                     onPointerDown={(e) => onPointerDownGuide(e, guide)}
@@ -4784,7 +5005,7 @@ function GuideLinesOverlay3D({
               </group>
             ))}
 
-            {interactive && (
+            {canInteract && (
               <group position={[0, 0.015, 0]}>
                 <mesh
                   rotation={[-Math.PI / 2, 0, Math.PI / 4]}
@@ -5133,7 +5354,20 @@ function sanitizeGuideLines(raw: unknown): GuideLineItem[] {
         ? rec.color.toLowerCase()
         : DEFAULT_GUIDE_COLOR;
     const visible = typeof rec.visible === 'boolean' ? rec.visible : true;
-    out.push({ id, kind, x, z, width, depth, armExtend, rotationY, color, visible });
+    const locked = typeof rec.locked === 'boolean' ? rec.locked : false;
+    out.push({
+      id,
+      kind,
+      x,
+      z,
+      width,
+      depth,
+      armExtend,
+      rotationY,
+      color,
+      visible,
+      ...(locked ? { locked: true } : {}),
+    });
   }
   return out;
 }
@@ -7027,13 +7261,58 @@ export default function App() {
   );
 
   const updateGuide = useCallback((id: string, patch: Partial<GuideLineItem>) => {
-    setGuideLines((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+    setGuideLines((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        if (g.locked && patch.locked === undefined) {
+          return patch.visible !== undefined ? { ...g, visible: patch.visible } : g;
+        }
+        return { ...g, ...patch };
+      })
+    );
   }, []);
+
+  const toggleLockGuide = useCallback((id: string, forceLocked?: boolean) => {
+    let nextLocked = false;
+    setGuideLines((prev) =>
+      prev.map((g) => {
+        if (g.id !== id) return g;
+        nextLocked = forceLocked !== undefined ? forceLocked : !g.locked;
+        return { ...g, locked: nextLocked };
+      })
+    );
+    if (nextLocked) {
+      if (pendingGuideDragRef.current?.id === id) {
+        pendingGuideDragRef.current = null;
+        setHoldingGuide(false);
+      }
+      setDraggingGuideId((cur) => (cur === id ? null : cur));
+    }
+  }, []);
+
+  const setAllGuidesLocked = useCallback(
+    (locked: boolean) => {
+      if (guideLines.length === 0) return;
+      setGuideLines((prev) => prev.map((g) => ({ ...g, locked })));
+      if (locked) {
+        pendingGuideDragRef.current = null;
+        setHoldingGuide(false);
+        setDraggingGuideId(null);
+      }
+      setDataMessage({
+        type: 'success',
+        text: locked
+          ? UI_TEXT[langRef.current].msg.guidesLockedAll(guideLines.length)
+          : UI_TEXT[langRef.current].msg.guidesUnlockedAll(guideLines.length),
+      });
+    },
+    [guideLines.length]
+  );
 
   const scaleIgetaGuide = useCallback((id: string, factor: number) => {
     setGuideLines((prev) =>
       prev.map((g) => {
-        if (g.id !== id || g.kind !== 'igeta') return g;
+        if (g.id !== id || g.kind !== 'igeta' || g.locked) return g;
         const nextW = Math.round(clampNum(g.width * factor, 4, 64, 40) * 10) / 10;
         const nextD = Math.round(clampNum(g.depth * factor, 4, 64, 40) * 10) / 10;
         const nextArm = Math.round(clampNum(g.armExtend * factor, 0, 30, 14) * 10) / 10;
@@ -7045,7 +7324,7 @@ export default function App() {
   const setIgetaSizePreset = useCallback((id: string, squareSize: number, armExtend: number) => {
     setGuideLines((prev) =>
       prev.map((g) =>
-        g.id === id && g.kind === 'igeta'
+        g.id === id && g.kind === 'igeta' && !g.locked
           ? { ...g, width: squareSize, depth: squareSize, armExtend }
           : g
       )
@@ -7055,12 +7334,14 @@ export default function App() {
   const duplicateGuide = useCallback((guide: GuideLineItem) => {
     const offset = guide.kind === 'vLine' ? 2 : guide.kind === 'hLine' ? 0 : 2;
     const offsetZ = guide.kind === 'hLine' ? 2 : guide.kind === 'vLine' ? 0 : 2;
+    const { locked: _locked, ...rest } = guide;
     const copy: GuideLineItem = {
-      ...guide,
+      ...rest,
       id: `guide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       x: clampNum(guide.x + offset, -34, 34, 0),
       z: clampNum(guide.z + offsetZ, -34, 34, 0),
       visible: true,
+      locked: false,
     };
     setGuideLines((prev) => [...prev, copy]);
     setSelectedGuideId(copy.id);
@@ -7068,21 +7349,42 @@ export default function App() {
     setGuideEditMode(true);
   }, []);
 
-  const deleteGuide = useCallback((id: string) => {
-    setGuideLines((prev) => prev.filter((g) => g.id !== id));
-    setSelectedGuideId((cur) => (cur === id ? null : cur));
-    setDraggingGuideId((cur) => (cur === id ? null : cur));
-  }, []);
+  const deleteGuide = useCallback(
+    (id: string) => {
+      const target = guideLines.find((g) => g.id === id);
+      if (!target) return;
+      if (target.locked) {
+        setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.guideLocked });
+        return;
+      }
+      setGuideLines((prev) => prev.filter((g) => g.id !== id));
+      setSelectedGuideId((cur) => (cur === id ? null : cur));
+      setDraggingGuideId((cur) => (cur === id ? null : cur));
+    },
+    [guideLines]
+  );
 
   const clearAllGuides = useCallback(() => {
     if (guideLines.length === 0) return;
-    setGuideLines([]);
-    setSelectedGuideId(null);
+    const unlockedCount = guideLines.filter((g) => !g.locked).length;
+    const lockedCount = guideLines.length - unlockedCount;
+    if (unlockedCount === 0) {
+      setDataMessage({ type: 'error', text: UI_TEXT[langRef.current].msg.guidesAllLocked });
+      return;
+    }
+    setGuideLines((prev) => prev.filter((g) => g.locked));
+    setSelectedGuideId((cur) => (guideLines.some((g) => g.id === cur && g.locked) ? cur : null));
     setDraggingGuideId(null);
     setHoldingGuide(false);
     pendingGuideDragRef.current = null;
-    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.guidesCleared });
-  }, [guideLines.length]);
+    setDataMessage({
+      type: 'success',
+      text:
+        lockedCount > 0
+          ? UI_TEXT[langRef.current].msg.guidesClearedUnlocked(unlockedCount, lockedCount)
+          : UI_TEXT[langRef.current].msg.guidesCleared,
+    });
+  }, [guideLines]);
 
   const startGuideClickPlace = useCallback((kind: GuideLineKind) => {
     setPlacingType(null);
@@ -9470,7 +9772,7 @@ export default function App() {
                   const nx = Math.max(-34, Math.min(34, snapToGrid ? Math.round(rawX * 2) / 2 : Math.round(rawX * 100) / 100));
                   const nz = Math.max(-34, Math.min(34, snapToGrid ? Math.round(rawZ * 2) / 2 : Math.round(rawZ * 100) / 100));
                   setGuideLines((prev) =>
-                    prev.map((g) => (g.id === pendingGuide.id ? { ...g, x: nx, z: nz } : g))
+                    prev.map((g) => (g.id === pendingGuide.id && !g.locked ? { ...g, x: nx, z: nz } : g))
                   );
                   return;
                 }
@@ -9682,7 +9984,7 @@ export default function App() {
                   if (!step || isNaN(step)) return;
                   setGuideLines((prev) =>
                     prev.map((g) => {
-                      if (g.id !== draggingGuideId) return g;
+                      if (g.id !== draggingGuideId || g.locked) return g;
                       if (g.kind === 'vLine') {
                         return { ...g, depth: clampNum(g.depth + step * 2, 4, 68, 68) };
                       }
@@ -9776,7 +10078,7 @@ export default function App() {
                 draggingGuideId={draggingGuideId}
                 interactive={guideEditActive && !placingGuideKind}
                 onPointerDownGuide={(e, guide) => {
-                  if (!guideEditActive || placingGuideKind || e.button !== 0) return;
+                  if (!guideEditActive || placingGuideKind || e.button !== 0 || guide.locked) return;
                   e.stopPropagation();
                   pointerDownScreenRef.current = null;
                   setSelectedGuideId(guide.id);
@@ -10017,6 +10319,10 @@ export default function App() {
                   case 'princess': rendered = <Princess {...props} />; break;
                   case 'ninja': rendered = <Ninja {...props} />; break;
                   case 'horse': rendered = <Horse {...props} />; break;
+                  case 'doshin': rendered = <Doshin {...props} />; break;
+                  case 'okappiki': rendered = <Okappiki {...props} timeOfDay={timeOfDay} />; break;
+                  case 'kidoban': rendered = <Kidoban {...props} timeOfDay={timeOfDay} />; break;
+                  case 'yomawari': rendered = <Yomawari {...props} timeOfDay={timeOfDay} />; break;
                   case 'kago': rendered = <Kago {...props} />; break;
                   case 'hashigo': rendered = <Hashigo {...props} />; break;
                   case 'hansho': rendered = <Hansho {...props} />; break;
@@ -10611,6 +10917,18 @@ export default function App() {
                       <button onClick={() => togglePlaceType('horse')} className={moduleBtn(placingType === 'horse')}>
                         <Shield size={12} /> {itemNames.horse}
                       </button>
+                      <button onClick={() => togglePlaceType('doshin')} className={moduleBtn(placingType === 'doshin')}>
+                        <ShieldAlert size={12} /> {itemNames.doshin}
+                      </button>
+                      <button onClick={() => togglePlaceType('okappiki')} className={moduleBtn(placingType === 'okappiki')}>
+                        <Compass size={12} /> {itemNames.okappiki}
+                      </button>
+                      <button onClick={() => togglePlaceType('kidoban')} className={moduleBtn(placingType === 'kidoban')}>
+                        <DoorOpen size={12} /> {itemNames.kidoban}
+                      </button>
+                      <button onClick={() => togglePlaceType('yomawari')} className={moduleBtn(placingType === 'yomawari')}>
+                        <Lamp size={12} /> {itemNames.yomawari}
+                      </button>
                     </div>
                   </div>
 
@@ -10817,17 +11135,37 @@ export default function App() {
 
                   {/* 配置済みガイド一覧 */}
                   <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">
                         {t.guides.listHeading(guideLines.length)}
                       </span>
                       {guideLines.length > 0 && (
-                        <button
-                          onClick={clearAllGuides}
-                          className="px-1.5 h-5 flex items-center gap-1 rounded-[2px] border border-[#5a2c2c] bg-[#241616] hover:bg-[#382020] text-[#e5a8a8] text-[10px] cursor-pointer"
-                        >
-                          <Trash2 size={10} /> {t.guides.clearAllBtn}
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!guideLines.every((g) => Boolean(g.locked)) && (
+                            <button
+                              onClick={() => setAllGuidesLocked(true)}
+                              className="px-1.5 h-5 flex items-center gap-1 rounded-[2px] border border-[#323742] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
+                              title={t.guides.lockAllTitle}
+                            >
+                              <Lock size={9} /> {t.guides.lockAllBtn}
+                            </button>
+                          )}
+                          {guideLines.some((g) => Boolean(g.locked)) && (
+                            <button
+                              onClick={() => setAllGuidesLocked(false)}
+                              className="px-1.5 h-5 flex items-center gap-1 rounded-[2px] border border-[#664b1e] bg-[#2b2314] hover:bg-[#382d19] text-[#f59e0b] text-[10px] cursor-pointer"
+                              title={t.guides.unlockAllTitle}
+                            >
+                              <Unlock size={9} /> {t.guides.unlockAllBtn}
+                            </button>
+                          )}
+                          <button
+                            onClick={clearAllGuides}
+                            className="px-1.5 h-5 flex items-center gap-1 rounded-[2px] border border-[#5a2c2c] bg-[#241616] hover:bg-[#382020] text-[#e5a8a8] text-[10px] cursor-pointer"
+                          >
+                            <Trash2 size={10} /> {t.guides.clearAllBtn}
+                          </button>
+                        </div>
                       )}
                     </div>
 
@@ -10839,6 +11177,7 @@ export default function App() {
                       <div className="flex flex-col gap-1 max-h-[145px] overflow-y-auto dark-scrollbar pr-0.5">
                         {guideLines.map((guide, idx) => {
                           const isSel = selectedGuide?.id === guide.id;
+                          const isLocked = Boolean(guide.locked);
                           const kindLabel =
                             guide.kind === 'vLine'
                               ? t.guides.kindVLine
@@ -10864,7 +11203,7 @@ export default function App() {
                               <button
                                 onClick={() => {
                                   setSelectedGuideId(guide.id);
-                                  setGuideEditMode(true);
+                                  if (!isLocked) setGuideEditMode(true);
                                 }}
                                 className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
                               >
@@ -10872,12 +11211,26 @@ export default function App() {
                                   className="w-2.5 h-2.5 rounded-[1px] border border-[#4b5260] shrink-0"
                                   style={{ backgroundColor: guide.color }}
                                 />
+                                {isLocked && (
+                                  <Lock size={10} className="text-[#f59e0b] shrink-0" />
+                                )}
                                 <span className="text-[11px] font-medium text-[#e5e7eb] truncate">
                                   #{idx + 1} {kindLabel}
                                 </span>
                                 <span className="text-[10px] font-mono tabular-nums text-[#8e95a2] shrink-0">
                                   ({guide.x.toFixed(1)},{guide.z.toFixed(1)}) {dimText}
                                 </span>
+                              </button>
+                              <button
+                                onClick={() => toggleLockGuide(guide.id)}
+                                className={`w-5 h-5 flex items-center justify-center rounded-[2px] border cursor-pointer shrink-0 transition-colors ${
+                                  isLocked
+                                    ? 'bg-[#2b2314] border-[#664b1e] text-[#f59e0b] hover:bg-[#382d19]'
+                                    : 'bg-[#13151a] hover:bg-[#262a34] border-[#2a2e38] text-[#9ca3af] hover:text-[#f3f4f6]'
+                                }`}
+                                title={isLocked ? t.guides.unlockItemTitle : t.guides.lockItemTitle}
+                              >
+                                {isLocked ? <Lock size={10} /> : <Unlock size={10} />}
                               </button>
                               <button
                                 onClick={() => updateGuide(guide.id, { visible: !guide.visible })}
@@ -10888,8 +11241,9 @@ export default function App() {
                               </button>
                               <button
                                 onClick={() => deleteGuide(guide.id)}
-                                className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#211618] hover:bg-[#382124] border border-[#4a2b2e] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer shrink-0"
-                                title={t.guides.deleteBtn}
+                                disabled={isLocked}
+                                className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#211618] hover:bg-[#382124] border border-[#4a2b2e] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer shrink-0 disabled:opacity-30 disabled:pointer-events-none"
+                                title={isLocked ? t.guides.deleteLockedTitle : t.guides.deleteBtn}
                               >
                                 <Trash2 size={10} />
                               </button>
@@ -10901,7 +11255,9 @@ export default function App() {
                   </div>
 
                   {/* 選択中ガイドの詳細位置・サイズ・拡大縮小・色調整 */}
-                  {selectedGuide && (
+                  {selectedGuide && (() => {
+                    const isSelectedLocked = Boolean(selectedGuide.locked);
+                    return (
                     <>
                       <div className="h-px bg-[#242831]" />
                       <div className="flex flex-col gap-2 bg-[#16181f] border border-[#292d38] rounded-[2px] p-2">
@@ -10915,8 +11271,21 @@ export default function App() {
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
+                              onClick={() => toggleLockGuide(selectedGuide.id)}
+                              className={`px-1.5 h-5 flex items-center gap-0.5 rounded-[2px] border text-[10px] cursor-pointer ${
+                                isSelectedLocked
+                                  ? 'bg-[#2b2314] border-[#664b1e] text-[#f59e0b] hover:bg-[#382d19]'
+                                  : 'bg-[#1b1d22] hover:bg-[#24272e] border-[#2e323b] text-[#cfd4dc]'
+                              }`}
+                              title={isSelectedLocked ? t.guides.unlockItemTitle : t.guides.lockItemTitle}
+                            >
+                              {isSelectedLocked ? <Lock size={10} /> : <Unlock size={10} />}
+                              <span>{isSelectedLocked ? t.guides.lockedBtn : t.guides.lockBtn}</span>
+                            </button>
+                            <button
                               onClick={() => updateGuide(selectedGuide.id, { x: 0, z: 0 })}
-                              className="px-1.5 h-5 flex items-center gap-0.5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
+                              disabled={isSelectedLocked}
+                              className="px-1.5 h-5 flex items-center gap-0.5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
                             >
                               <LocateFixed size={10} /> {t.guides.centerBtn}
                             </button>
@@ -10929,6 +11298,19 @@ export default function App() {
                           </div>
                         </div>
 
+                        {isSelectedLocked && (
+                          <div className="px-2 py-1 bg-[#221c12] border border-[#523f1e] rounded-[2px] flex items-center justify-between gap-2 text-[10px] text-[#e2b96f]">
+                            <span>{t.guides.lockedBanner}</span>
+                            <button
+                              onClick={() => toggleLockGuide(selectedGuide.id, false)}
+                              className="px-1.5 py-0.5 bg-[#2d2517] hover:bg-[#3a2f1d] border border-[#664e26] rounded-[2px] text-[#fbbf24] cursor-pointer shrink-0"
+                            >
+                              {t.guides.unlockBtn}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className={`flex flex-col gap-2 ${isSelectedLocked ? 'opacity-45 pointer-events-none' : ''}`}>
                         {/* X / Z 座標 */}
                         <div className="grid grid-cols-2 gap-2">
                           <div className="flex flex-col gap-0.5">
@@ -10938,6 +11320,7 @@ export default function App() {
                             </div>
                             <input
                               type="range"
+                              disabled={isSelectedLocked}
                               min={-34}
                               max={34}
                               step={0.5}
@@ -10953,6 +11336,7 @@ export default function App() {
                             </div>
                             <input
                               type="range"
+                              disabled={isSelectedLocked}
                               min={-34}
                               max={34}
                               step={0.5}
@@ -10972,6 +11356,7 @@ export default function App() {
                             </div>
                             <input
                               type="range"
+                              disabled={isSelectedLocked}
                               min={4}
                               max={68}
                               step={1}
@@ -10990,6 +11375,7 @@ export default function App() {
                             </div>
                             <input
                               type="range"
+                              disabled={isSelectedLocked}
                               min={4}
                               max={68}
                               step={1}
@@ -11006,12 +11392,14 @@ export default function App() {
                               <span className="text-[10px] text-[#8e95a2]">{t.guides.uniformScale}</span>
                               <div className="flex items-center gap-1">
                                 <button
+                                  disabled={isSelectedLocked}
                                   onClick={() => scaleIgetaGuide(selectedGuide.id, 0.9)}
                                   className="px-1.5 h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] font-mono cursor-pointer"
                                 >
                                   -10%
                                 </button>
                                 <button
+                                  disabled={isSelectedLocked}
                                   onClick={() => scaleIgetaGuide(selectedGuide.id, 1.1)}
                                   className="px-1.5 h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] font-mono cursor-pointer"
                                 >
@@ -11022,18 +11410,21 @@ export default function App() {
 
                             <div className="grid grid-cols-3 gap-1">
                               <button
+                                disabled={isSelectedLocked}
                                 onClick={() => setIgetaSizePreset(selectedGuide.id, 20, 12)}
                                 className="h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
                               >
                                 {t.guides.presetSmall}
                               </button>
                               <button
+                                disabled={isSelectedLocked}
                                 onClick={() => setIgetaSizePreset(selectedGuide.id, 40, 14)}
                                 className="h-5 rounded-[2px] border border-[#5c4520] bg-[#1f1a12] hover:bg-[#2c2418] text-[#f59e0b] text-[10px] font-semibold cursor-pointer"
                               >
                                 {t.guides.presetNamako}
                               </button>
                               <button
+                                disabled={isSelectedLocked}
                                 onClick={() => setIgetaSizePreset(selectedGuide.id, 56, 6)}
                                 className="h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
                               >
@@ -11049,6 +11440,7 @@ export default function App() {
                                 </div>
                                 <input
                                   type="range"
+                                  disabled={isSelectedLocked}
                                   min={4}
                                   max={64}
                                   step={0.5}
@@ -11064,6 +11456,7 @@ export default function App() {
                                 </div>
                                 <input
                                   type="range"
+                                  disabled={isSelectedLocked}
                                   min={4}
                                   max={64}
                                   step={0.5}
@@ -11081,6 +11474,7 @@ export default function App() {
                               </div>
                               <input
                                 type="range"
+                                disabled={isSelectedLocked}
                                 min={0}
                                 max={30}
                                 step={0.5}
@@ -11099,6 +11493,7 @@ export default function App() {
                             <div className="flex items-center gap-1.5">
                               <span>{Math.round(((selectedGuide.rotationY * 180) / Math.PI) % 360)}°</span>
                               <button
+                                disabled={isSelectedLocked}
                                 onClick={() => {
                                   const snapped = Math.round(selectedGuide.rotationY / (Math.PI / 2)) * (Math.PI / 2);
                                   updateGuide(selectedGuide.id, { rotationY: snapped });
@@ -11111,6 +11506,7 @@ export default function App() {
                           </div>
                           <input
                             type="range"
+                            disabled={isSelectedLocked}
                             min={0}
                             max={355}
                             step={5}
@@ -11131,6 +11527,7 @@ export default function App() {
                             {GUIDE_COLOR_SWATCHES.map((swatch) => (
                               <button
                                 key={swatch}
+                                disabled={isSelectedLocked}
                                 onClick={() => updateGuide(selectedGuide.id, { color: swatch })}
                                 className={`w-5 h-5 flex items-center justify-center rounded-[2px] border cursor-pointer ${
                                   selectedGuide.color.toLowerCase() === swatch
@@ -11142,15 +11539,18 @@ export default function App() {
                             ))}
                             <input
                               type="color"
+                              disabled={isSelectedLocked}
                               value={selectedGuide.color}
                               onChange={(e) => updateGuide(selectedGuide.id, { color: e.target.value })}
                               className="w-5 h-5 rounded-[2px] cursor-pointer border border-[#3a3f4a] bg-transparent p-0"
                             />
                           </div>
                         </div>
+                        </div>
                       </div>
                     </>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
             </div>
