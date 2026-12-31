@@ -1964,6 +1964,74 @@ export interface GardenGeometries {
     awning: THREE.BufferGeometry;
     bambooHoops: THREE.BufferGeometry;
   };
+  shoka: {
+    stoneBase: THREE.BufferGeometry;
+    cedarWalls: THREE.BufferGeometry;
+    shikkuiTrim: THREE.BufferGeometry;
+    woodDeck: THREE.BufferGeometry;
+    shojiLattice: THREE.BufferGeometry;
+    norenIndigo: THREE.BufferGeometry;
+    kawaraRoof: THREE.BufferGeometry;
+  };
+  daihachiguruma: {
+    woodFrame: THREE.BufferGeometry;
+    wheels: THREE.BufferGeometry;
+    ironRim: THREE.BufferGeometry;
+    cargoStraw: THREE.BufferGeometry;
+    rope: THREE.BufferGeometry;
+  };
+  ojizo: {
+    stoneBase: THREE.BufferGeometry;
+    jizoStone: THREE.BufferGeometry;
+    clothCrimson: THREE.BufferGeometry;
+    shrineWood: THREE.BufferGeometry;
+    kawaraRoof: THREE.BufferGeometry;
+    bambooVase: THREE.BufferGeometry;
+  };
+  goyoChochin: {
+    stoneBase: THREE.BufferGeometry;
+    woodStand: THREE.BufferGeometry;
+    ironTrim: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
+  sobaYatai: {
+    woodCart: THREE.BufferGeometry;
+    roof: THREE.BufferGeometry;
+    noren: THREE.BufferGeometry;
+    ironKettle: THREE.BufferGeometry;
+    bowlsProps: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
+  katsugiYatai: {
+    poleBamboo: THREE.BufferGeometry;
+    cabinetWood: THREE.BufferGeometry;
+    rope: THREE.BufferGeometry;
+    ironTrim: THREE.BufferGeometry;
+    propsCloth: THREE.BufferGeometry;
+    lanternGlow: THREE.BufferGeometry;
+  };
+  furin: {
+    stoneBase: THREE.BufferGeometry;
+    woodStand: THREE.BufferGeometry;
+    glassBell: THREE.BufferGeometry;
+    brassParts: THREE.BufferGeometry;
+    tanzaku: THREE.BufferGeometry;
+  };
+  izakaya: {
+    stoneBase: THREE.BufferGeometry;
+    cedarWalls: THREE.BufferGeometry;
+    shikkuiTrim: THREE.BufferGeometry;
+    woodDeck: THREE.BufferGeometry;
+    shojiLattice: THREE.BufferGeometry;
+    kawaraRoof: THREE.BufferGeometry;
+    clothIndigo: THREE.BufferGeometry;
+    clothCrimson: THREE.BufferGeometry;
+    sakeBarrels: THREE.BufferGeometry;
+    rope: THREE.BufferGeometry;
+    dangoTray: THREE.BufferGeometry;
+    lacquerTray: THREE.BufferGeometry;
+    redLantern: THREE.BufferGeometry;
+  };
 }
 
 let cachedGeos: GardenGeometries | null = null;
@@ -4133,6 +4201,611 @@ export function getGardenGeometries(): GardenGeometries {
         brassCap: buildMergedBlocks(brassCapBlocks, 1.5),
         awning: buildMergedBlocks(awningBlocks, 1.35),
         bambooHoops: buildMergedBlocks(bambooHoopsBlocks, 1.3),
+      };
+    })(),
+
+    shoka: (() => {
+      // === 37. 商家（暖簾付き江戸町家・幅3.8m × 奥行2.95m × 高3.05m・+Z正面） ===
+      const stoneBaseBlocks: BlockSpec[] = [
+        { pos: [0, 0.1, -0.06], size: [3.56, 0.2, 2.42], shade: 0.94, uvSeed: 3101 },
+        { pos: [0, 0.04, 1.32], size: [2.9, 0.08, 0.44], shade: 0.99, uvSeed: 3102 },
+      ];
+
+      const cedarWallsBlocks: BlockSpec[] = [
+        // 四隅柱・正面柱・梁
+        ...[-1.66, -0.62, 0.62, 1.66].map((x, idx) => ({
+          pos: [x, 1.12, 1.02] as [number, number, number],
+          size: [0.13, 1.88, 0.13] as [number, number, number],
+          shade: 0.98,
+          uvSeed: 3110 + idx,
+        })),
+        { pos: [-1.66, 1.12, -1.16], size: [0.13, 1.88, 0.13], shade: 0.95, uvSeed: 3114 },
+        { pos: [1.66, 1.12, -1.16], size: [0.13, 1.88, 0.13], shade: 0.95, uvSeed: 3115 },
+        // 背面・左右下見板壁
+        { pos: [0, 0.96, -1.16], size: [3.24, 1.54, 0.12], shade: 0.94, uvSeed: 3116 },
+        { pos: [-1.66, 0.96, -0.07], size: [0.12, 1.54, 2.1], shade: 0.95, uvSeed: 3117 },
+        { pos: [1.66, 0.96, -0.07], size: [0.12, 1.54, 2.1], shade: 0.95, uvSeed: 3118 },
+        // 正面腰板（左右）
+        { pos: [-1.14, 0.56, 1.02], size: [0.96, 0.72, 0.11], shade: 0.97, uvSeed: 3119 },
+        { pos: [1.14, 0.56, 1.02], size: [0.96, 0.72, 0.11], shade: 0.97, uvSeed: 3120 },
+        // 軒桁・暖簾掛け棒
+        { pos: [0, 2.02, 1.02], size: [3.48, 0.14, 0.15], shade: 1.0, uvSeed: 3121 },
+        { pos: [0, 2.02, -1.16], size: [3.48, 0.14, 0.15], shade: 0.98, uvSeed: 3122 },
+        { pos: [0, 1.72, 1.18], size: [1.32, 0.045, 0.045], shade: 1.02, uvSeed: 3123 },
+      ];
+
+      const shikkuiTrimBlocks: BlockSpec[] = [
+        // 上部漆喰壁・切妻妻壁・左右の卯建（うだつ）袖壁
+        { pos: [0, 1.84, -1.15], size: [3.26, 0.34, 0.13], shade: 1.0, uvSeed: 3130 },
+        { pos: [0, 1.84, 1.01], size: [3.26, 0.28, 0.13], shade: 1.01, uvSeed: 3131 },
+        { pos: [-1.65, 1.84, -0.07], size: [0.13, 0.34, 2.12], shade: 1.0, uvSeed: 3132 },
+        { pos: [1.65, 1.84, -0.07], size: [0.13, 0.34, 2.12], shade: 1.0, uvSeed: 3133 },
+        // 卯建（防火袖壁）
+        { pos: [-1.74, 1.62, 1.04], size: [0.18, 1.12, 0.44], shade: 1.02, uvSeed: 3134 },
+        { pos: [1.74, 1.62, 1.04], size: [0.18, 1.12, 0.44], shade: 1.02, uvSeed: 3135 },
+        // 切妻三角部
+        { pos: [-1.65, 2.24, -0.07], size: [0.12, 0.28, 1.54], shade: 1.01, uvSeed: 3136 },
+        { pos: [1.65, 2.24, -0.07], size: [0.12, 0.28, 1.54], shade: 1.01, uvSeed: 3137 },
+        { pos: [-1.65, 2.48, -0.07], size: [0.12, 0.2, 0.84], shade: 1.03, uvSeed: 3138 },
+        { pos: [1.65, 2.48, -0.07], size: [0.12, 0.2, 0.84], shade: 1.03, uvSeed: 3139 },
+      ];
+
+      const woodDeckBlocks: BlockSpec[] = [
+        // 揚げ見世（正面商品陳列台）＆看板板
+        { pos: [-1.14, 0.72, 1.18], size: [0.98, 0.08, 0.36], shade: 1.03, uvSeed: 3140 },
+        { pos: [1.14, 0.72, 1.18], size: [0.98, 0.08, 0.36], shade: 1.03, uvSeed: 3141 },
+        { pos: [-1.14, 0.42, 1.24], size: [0.12, 0.56, 0.14], shade: 0.96, uvSeed: 3142 },
+        { pos: [1.14, 0.42, 1.24], size: [0.12, 0.56, 0.14], shade: 0.96, uvSeed: 3143 },
+        // 商家の縦看板＆横軒看板
+        { pos: [-0.68, 1.28, 1.12], size: [0.22, 0.72, 0.05], shade: 1.04, uvSeed: 3144 },
+        { pos: [0, 1.92, 1.12], size: [0.88, 0.24, 0.05], shade: 1.05, uvSeed: 3145 },
+      ];
+
+      const shojiLatticeBlocks: BlockSpec[] = [
+        // 左右格子窓＆中央入口障子戸
+        { pos: [-1.14, 1.32, 1.02], size: [0.92, 0.78, 0.08], shade: 1.0, uvSeed: 3150 },
+        { pos: [1.14, 1.32, 1.02], size: [0.92, 0.78, 0.08], shade: 1.0, uvSeed: 3151 },
+        { pos: [0, 0.98, 0.94], size: [1.12, 1.54, 0.08], shade: 0.98, uvSeed: 3152 },
+      ];
+
+      const norenIndigoBlocks: BlockSpec[] = [
+        // 4連の紺暖簾（のれん）
+        ...[-0.44, -0.15, 0.15, 0.44].map((x, idx) => ({
+          pos: [x, 1.4, 1.18] as [number, number, number],
+          size: [0.25, 0.62, 0.035] as [number, number, number],
+          rot: [-0.04, 0, 0] as [number, number, number],
+          shade: idx % 2 === 0 ? 1.0 : 0.96,
+          uvSeed: 3160 + idx,
+        })),
+      ];
+
+      const kawaraRoofBlocks: BlockSpec[] = [
+        // 本瓦切妻大屋根＋卯建小屋根＋正面下屋庇
+        { pos: [0, 2.16, -0.07], size: [3.82, 0.11, 2.66], shade: 0.96, uvSeed: 3170 },
+        { pos: [0, 2.31, -0.07], size: [3.78, 0.13, 2.08], shade: 0.99, uvSeed: 3171 },
+        { pos: [0, 2.47, -0.07], size: [3.74, 0.13, 1.46], shade: 1.02, uvSeed: 3172 },
+        { pos: [0, 2.63, -0.07], size: [3.7, 0.12, 0.84], shade: 1.05, uvSeed: 3173 },
+        { pos: [0, 2.78, -0.07], size: [3.74, 0.14, 0.24], shade: 1.07, uvSeed: 3174 },
+        // 正面下屋庇
+        { pos: [0, 1.78, 1.28], size: [3.44, 0.09, 0.56], rot: [0.18, 0, 0], shade: 0.98, uvSeed: 3175 },
+        // 卯建屋根
+        { pos: [-1.74, 2.18, 1.04], size: [0.22, 0.09, 0.5], rot: [0.16, 0, 0], shade: 1.02, uvSeed: 3176 },
+        { pos: [1.74, 2.18, 1.04], size: [0.22, 0.09, 0.5], rot: [0.16, 0, 0], shade: 1.02, uvSeed: 3177 },
+      ];
+
+      return {
+        stoneBase: buildMergedBlocks(stoneBaseBlocks, 1.0),
+        cedarWalls: buildMergedBlocks(cedarWallsBlocks, 1.05),
+        shikkuiTrim: buildMergedBlocks(shikkuiTrimBlocks, 1.0),
+        woodDeck: buildMergedBlocks(woodDeckBlocks, 1.2),
+        shojiLattice: buildMergedBlocks(shojiLatticeBlocks, 1.25),
+        norenIndigo: buildMergedBlocks(norenIndigoBlocks, 1.3),
+        kawaraRoof: buildMergedBlocks(kawaraRoofBlocks, 1.05),
+      };
+    })(),
+
+    daihachiguruma: (() => {
+      // === 38. 大八車 (江戸荷車・全長2.45m(Z) × 幅1.28m(X) × 高1.02m・+Z前) ===
+      const woodFrameBlocks: BlockSpec[] = [
+        // 荷台縦框（長柄〜後方）＋前支え脚（傾き姿勢で接地）
+        { pos: [-0.38, 0.42, 0.08], size: [0.09, 0.09, 2.28], rot: [0.14, 0, 0], shade: 0.98, uvSeed: 3201 },
+        { pos: [0.38, 0.42, 0.08], size: [0.09, 0.09, 2.28], rot: [0.14, 0, 0], shade: 0.98, uvSeed: 3202 },
+        // 横桟・荷台床板
+        ...[-0.82, -0.44, -0.06, 0.32].map((z, idx) => ({
+          pos: [0, 0.46 - z * 0.14, z] as [number, number, number],
+          size: [0.84, 0.06, 0.28] as [number, number, number],
+          rot: [0.14, 0, 0] as [number, number, number],
+          shade: 1.02,
+          uvSeed: 3205 + idx,
+        })),
+        // 前握り横棒＆接地脚
+        { pos: [0, 0.27, 1.18], size: [0.84, 0.06, 0.07], shade: 1.0, uvSeed: 3210 },
+        { pos: [-0.38, 0.14, 0.88], size: [0.07, 0.28, 0.07], shade: 0.94, uvSeed: 3211 },
+        { pos: [0.38, 0.14, 0.88], size: [0.07, 0.28, 0.07], shade: 0.94, uvSeed: 3212 },
+        // 車軸
+        { pos: [0, 0.44, -0.22], size: [1.24, 0.09, 0.09], shade: 0.95, uvSeed: 3213 },
+      ];
+
+      const wheelSegCount = 12;
+      const wheelRadius = 0.41;
+      const wheelsBlocks: BlockSpec[] = [];
+      const ironRimBlocks: BlockSpec[] = [];
+      for (const sideX of [-0.56, 0.56]) {
+        // ハブ（轂）
+        wheelsBlocks.push({ pos: [sideX, 0.44, -0.22], size: [0.14, 0.18, 0.18], shade: 0.94, uvSeed: 3220 });
+        ironRimBlocks.push({ pos: [sideX * 1.12, 0.44, -0.22], size: [0.04, 0.12, 0.12], shade: 1.0, uvSeed: 3221 });
+        for (let i = 0; i < wheelSegCount; i++) {
+          const a = (i / wheelSegCount) * Math.PI * 2;
+          const wy = 0.44 + Math.cos(a) * wheelRadius;
+          const wz = -0.22 + Math.sin(a) * wheelRadius;
+          wheelsBlocks.push({
+            pos: [sideX, wy, wz],
+            size: [0.075, 0.07, 0.24],
+            rot: [-a, 0, 0],
+            shade: 0.98,
+            uvSeed: 3225 + i,
+          });
+          ironRimBlocks.push({
+            pos: [sideX, 0.44 + Math.cos(a) * (wheelRadius + 0.03), -0.22 + Math.sin(a) * (wheelRadius + 0.03)],
+            size: [0.08, 0.025, 0.25],
+            rot: [-a, 0, 0],
+            shade: 1.02,
+            uvSeed: 3240 + i,
+          });
+        }
+        // スポーク（8本）
+        for (let s = 0; s < 4; s++) {
+          const sa = (s / 4) * Math.PI;
+          wheelsBlocks.push({
+            pos: [sideX, 0.44, -0.22],
+            size: [0.05, 0.78, 0.055],
+            rot: [sa, 0, 0],
+            shade: 1.0,
+            uvSeed: 3260 + s,
+          });
+        }
+      }
+
+      const cargoStrawBlocks: BlockSpec[] = [
+        // 積荷の米俵（2段）＋木箱
+        { pos: [-0.16, 0.67, -0.28], size: [0.34, 0.3, 0.68], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3270 },
+        { pos: [0.2, 0.67, -0.28], size: [0.34, 0.3, 0.68], rot: [0.14, 0, 0], shade: 0.97, uvSeed: 3271 },
+        { pos: [0.02, 0.93, -0.26], size: [0.34, 0.28, 0.66], rot: [0.14, 0, 0], shade: 1.03, uvSeed: 3272 },
+        { pos: [0, 0.56, 0.24], size: [0.56, 0.24, 0.34], rot: [0.14, 0, 0], shade: 0.92, uvSeed: 3273 },
+      ];
+
+      const ropeBlocks: BlockSpec[] = [
+        // 米俵の縄箍
+        { pos: [-0.16, 0.67, -0.44], size: [0.36, 0.32, 0.05], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3280 },
+        { pos: [-0.16, 0.67, -0.12], size: [0.36, 0.32, 0.05], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3281 },
+        { pos: [0.2, 0.67, -0.44], size: [0.36, 0.32, 0.05], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3282 },
+        { pos: [0.2, 0.67, -0.12], size: [0.36, 0.32, 0.05], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3283 },
+        { pos: [0.02, 0.93, -0.42], size: [0.36, 0.3, 0.05], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3284 },
+        { pos: [0.02, 0.93, -0.1], size: [0.36, 0.3, 0.05], rot: [0.14, 0, 0], shade: 1.0, uvSeed: 3285 },
+      ];
+
+      return {
+        woodFrame: buildMergedBlocks(woodFrameBlocks, 1.2),
+        wheels: buildMergedBlocks(wheelsBlocks, 1.1),
+        ironRim: buildMergedBlocks(ironRimBlocks, 1.4),
+        cargoStraw: buildMergedBlocks(cargoStrawBlocks, 1.35),
+        rope: buildMergedBlocks(ropeBlocks, 1.5),
+      };
+    })(),
+
+    ojizo: (() => {
+      // === 39. お地蔵様・小祠 (路傍の石造地蔵と木製祠・幅1.26m × 奥行1.16m × 高1.72m・+Z正面) ===
+      const stoneBaseBlocks: BlockSpec[] = [
+        // 基礎敷石・二段蓮華台座・賽銭鉢・拝石
+        { pos: [0, 0.07, -0.02], size: [1.14, 0.14, 1.02], shade: 0.94, uvSeed: 3301 },
+        { pos: [0, 0.21, -0.04], size: [0.78, 0.16, 0.7], shade: 0.98, uvSeed: 3302 },
+        { pos: [0, 0.35, -0.04], size: [0.54, 0.12, 0.48], shade: 1.02, uvSeed: 3303 },
+        { pos: [0, 0.12, 0.56], size: [0.64, 0.1, 0.26], shade: 0.99, uvSeed: 3304 },
+        { pos: [0, 0.24, 0.36], size: [0.24, 0.14, 0.22], shade: 0.96, uvSeed: 3305 },
+      ];
+
+      const jizoStoneBlocks: BlockSpec[] = [
+        // お地蔵様本体（法衣・合掌手・丸頭・光背）
+        { pos: [0, 0.62, -0.04], size: [0.34, 0.42, 0.28], shade: 0.98, uvSeed: 3310 },
+        { pos: [0, 0.66, 0.09], size: [0.18, 0.2, 0.12], shade: 1.02, uvSeed: 3311 },
+        { pos: [0, 0.94, -0.03], size: [0.24, 0.24, 0.24], shade: 1.04, uvSeed: 3312 },
+        { pos: [0, 1.05, -0.03], size: [0.18, 0.07, 0.18], shade: 1.04, uvSeed: 3313 },
+        // 光背（背後の石彫後光）
+        { pos: [0, 0.84, -0.2], size: [0.46, 0.72, 0.08], shade: 0.95, uvSeed: 3314 },
+      ];
+
+      const clothCrimsonBlocks: BlockSpec[] = [
+        // 赤い前垂れ（よだれかけ）＆赤い頭巾
+        { pos: [0, 0.76, 0.115], size: [0.28, 0.22, 0.04], shade: 1.02, uvSeed: 3320 },
+        { pos: [0, 0.62, 0.115], size: [0.22, 0.12, 0.04], shade: 1.0, uvSeed: 3321 },
+        { pos: [0, 1.06, -0.03], size: [0.25, 0.08, 0.25], shade: 1.03, uvSeed: 3322 },
+      ];
+
+      const shrineWoodBlocks: BlockSpec[] = [
+        // 小祠の木組（4本柱＋腰格子＋桁）
+        { pos: [-0.46, 0.74, 0.32], size: [0.09, 1.2, 0.09], shade: 0.98, uvSeed: 3330 },
+        { pos: [0.46, 0.74, 0.32], size: [0.09, 1.2, 0.09], shade: 0.98, uvSeed: 3331 },
+        { pos: [-0.46, 0.74, -0.4], size: [0.09, 1.2, 0.09], shade: 0.95, uvSeed: 3332 },
+        { pos: [0.46, 0.74, -0.4], size: [0.09, 1.2, 0.09], shade: 0.95, uvSeed: 3333 },
+        { pos: [0, 0.72, -0.4], size: [0.86, 1.08, 0.07], shade: 0.94, uvSeed: 3334 },
+        { pos: [-0.46, 0.42, -0.04], size: [0.07, 0.56, 0.66], shade: 0.96, uvSeed: 3335 },
+        { pos: [0.46, 0.42, -0.04], size: [0.07, 0.56, 0.66], shade: 0.96, uvSeed: 3336 },
+        { pos: [0, 1.32, 0.32], size: [1.02, 0.09, 0.1], shade: 1.0, uvSeed: 3337 },
+        { pos: [0, 1.32, -0.4], size: [1.02, 0.09, 0.1], shade: 1.0, uvSeed: 3338 },
+      ];
+
+      const kawaraRoofBlocks: BlockSpec[] = [
+        // 祠の本瓦切妻小屋根
+        { pos: [0, 1.4, -0.04], size: [1.26, 0.08, 1.06], shade: 0.97, uvSeed: 3340 },
+        { pos: [0, 1.49, -0.04], size: [1.22, 0.09, 0.74], shade: 1.01, uvSeed: 3341 },
+        { pos: [0, 1.58, -0.04], size: [1.18, 0.08, 0.42], shade: 1.04, uvSeed: 3342 },
+        { pos: [0, 1.66, -0.04], size: [1.24, 0.09, 0.14], shade: 1.07, uvSeed: 3343 },
+      ];
+
+      const bambooVaseBlocks: BlockSpec[] = [
+        // 花立て竹筒（左右）
+        { pos: [-0.3, 0.24, 0.36], size: [0.09, 0.24, 0.09], shade: 1.0, uvSeed: 3350 },
+        { pos: [0.3, 0.24, 0.36], size: [0.09, 0.24, 0.09], shade: 1.0, uvSeed: 3351 },
+      ];
+
+      return {
+        stoneBase: buildMergedBlocks(stoneBaseBlocks, 1.05),
+        jizoStone: buildMergedBlocks(jizoStoneBlocks, 1.25),
+        clothCrimson: buildMergedBlocks(clothCrimsonBlocks, 1.35),
+        shrineWood: buildMergedBlocks(shrineWoodBlocks, 1.15),
+        kawaraRoof: buildMergedBlocks(kawaraRoofBlocks, 1.1),
+        bambooVase: buildMergedBlocks(bambooVaseBlocks, 1.3),
+      };
+    })(),
+
+    goyoChochin: (() => {
+      // === 40. 御用・高張提灯 (木戸・番屋脇向け自立型高張提灯・幅0.68m × 奥行0.78m × 高2.48m・+Z前) ===
+      const stoneBaseBlocks: BlockSpec[] = [
+        // 礎石（沓石）
+        { pos: [0, 0.09, 0], size: [0.44, 0.18, 0.44], shade: 0.96, uvSeed: 3401 },
+        { pos: [0, 0.21, 0], size: [0.3, 0.1, 0.3], shade: 1.0, uvSeed: 3402 },
+      ];
+
+      const woodStandBlocks: BlockSpec[] = [
+        // 主柱・方杖・横腕木・笠木
+        { pos: [0, 1.32, 0], size: [0.1, 2.26, 0.1], shade: 0.98, uvSeed: 3410 },
+        { pos: [0, 2.41, 0.18], size: [0.09, 0.09, 0.54], shade: 1.0, uvSeed: 3411 },
+        { pos: [0, 2.18, 0.14], size: [0.07, 0.07, 0.38], rot: [-0.68, 0, 0], shade: 0.96, uvSeed: 3412 },
+        { pos: [0, 2.48, 0.02], size: [0.18, 0.06, 0.22], shade: 1.03, uvSeed: 3413 },
+      ];
+
+      const ironTrimBlocks: BlockSpec[] = [
+        // 竿の鉄箍・吊り鉤・提灯上下の黒漆口輪
+        { pos: [0, 0.42, 0], size: [0.125, 0.06, 0.125], shade: 1.0, uvSeed: 3420 },
+        { pos: [0, 2.34, 0], size: [0.125, 0.06, 0.125], shade: 1.0, uvSeed: 3421 },
+        { pos: [0, 2.31, 0.34], size: [0.04, 0.12, 0.04], shade: 1.02, uvSeed: 3422 },
+        // 高張提灯の上下黒口輪
+        { pos: [0, 2.22, 0.34], size: [0.22, 0.055, 0.22], shade: 1.0, uvSeed: 3423 },
+        { pos: [0, 1.72, 0.34], size: [0.22, 0.055, 0.22], shade: 1.0, uvSeed: 3424 },
+      ];
+
+      const lanternGlowBlocks: BlockSpec[] = [
+        // 縦長円筒形の高張提灯火袋
+        { pos: [0, 1.97, 0.34], size: [0.26, 0.44, 0.26], shade: 1.0, uvSeed: 3430 },
+      ];
+
+      return {
+        stoneBase: buildMergedBlocks(stoneBaseBlocks, 1.05),
+        woodStand: buildMergedBlocks(woodStandBlocks, 1.15),
+        ironTrim: buildMergedBlocks(ironTrimBlocks, 1.4),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
+      };
+    })(),
+
+    sobaYatai: (() => {
+      // === 41. 蕎麦屋台 (夜鷹そば・二八そば荷車屋台＋客床几・幅2.0m × 奥行1.48m × 高2.26m・+Z客席側) ===
+      const woodCartBlocks: BlockSpec[] = [
+        // 屋台本体台車・腰板・カウンター・4隅柱・引き手棒・車輪
+        { pos: [0, 0.34, -0.08], size: [1.52, 0.12, 0.78], shade: 0.96, uvSeed: 3501 },
+        { pos: [0, 0.64, -0.08], size: [1.44, 0.54, 0.72], shade: 0.94, uvSeed: 3502 },
+        { pos: [0, 0.93, -0.04], size: [1.62, 0.07, 0.88], shade: 1.03, uvSeed: 3503 },
+        // 4隅屋根支柱
+        { pos: [-0.72, 1.44, 0.28], size: [0.08, 1.04, 0.08], shade: 0.98, uvSeed: 3504 },
+        { pos: [0.72, 1.44, 0.28], size: [0.08, 1.04, 0.08], shade: 0.98, uvSeed: 3505 },
+        { pos: [-0.72, 1.44, -0.42], size: [0.08, 1.04, 0.08], shade: 0.96, uvSeed: 3506 },
+        { pos: [0.72, 1.44, -0.42], size: [0.08, 1.04, 0.08], shade: 0.96, uvSeed: 3507 },
+        // 屋台車輪（左右2輪・接地）
+        { pos: [-0.84, 0.24, -0.08], size: [0.07, 0.48, 0.48], shade: 0.95, uvSeed: 3508 },
+        { pos: [0.84, 0.24, -0.08], size: [0.07, 0.48, 0.48], shade: 0.95, uvSeed: 3509 },
+        // 引き手棒（左方向）
+        { pos: [-0.94, 0.46, 0.14], size: [0.46, 0.06, 0.06], rot: [0, 0, -0.25], shade: 1.0, uvSeed: 3510 },
+        { pos: [-0.94, 0.46, -0.3], size: [0.46, 0.06, 0.06], rot: [0, 0, -0.25], shade: 1.0, uvSeed: 3511 },
+        // 正面客用床几（長椅子）
+        { pos: [0, 0.36, 0.66], size: [1.46, 0.07, 0.32], shade: 1.04, uvSeed: 3512 },
+        { pos: [-0.54, 0.18, 0.66], size: [0.08, 0.34, 0.26], shade: 0.96, uvSeed: 3513 },
+        { pos: [0.54, 0.18, 0.66], size: [0.08, 0.34, 0.26], shade: 0.96, uvSeed: 3514 },
+        // 提灯掛け腕木
+        { pos: [0.76, 1.88, 0.38], size: [0.06, 0.06, 0.26], shade: 1.0, uvSeed: 3515 },
+      ];
+
+      const roofBlocks: BlockSpec[] = [
+        // 板葺き切妻屋台屋根
+        { pos: [0, 1.98, -0.06], size: [1.86, 0.08, 1.08], shade: 0.96, uvSeed: 3520 },
+        { pos: [0, 2.07, -0.06], size: [1.82, 0.09, 0.72], shade: 1.0, uvSeed: 3521 },
+        { pos: [0, 2.16, -0.06], size: [1.84, 0.09, 0.32], shade: 1.04, uvSeed: 3522 },
+      ];
+
+      const norenBlocks: BlockSpec[] = [
+        // 屋台正面の短い紺暖簾（3連）
+        ...[-0.44, 0, 0.44].map((x, idx) => ({
+          pos: [x, 1.78, 0.34] as [number, number, number],
+          size: [0.4, 0.32, 0.03] as [number, number, number],
+          shade: idx % 2 === 0 ? 1.0 : 0.96,
+          uvSeed: 3530 + idx,
+        })),
+      ];
+
+      const ironKettleBlocks: BlockSpec[] = [
+        // 羽釜（湯煎釜）＋竈縁＋車輪鉄輪
+        { pos: [-0.42, 1.04, -0.06], size: [0.44, 0.18, 0.44], shade: 0.98, uvSeed: 3540 },
+        { pos: [-0.42, 1.15, -0.06], size: [0.34, 0.06, 0.34], shade: 1.04, uvSeed: 3541 },
+        { pos: [-0.84, 0.24, -0.08], size: [0.08, 0.51, 0.51], shade: 0.95, uvSeed: 3542 },
+        { pos: [0.84, 0.24, -0.08], size: [0.08, 0.51, 0.51], shade: 0.95, uvSeed: 3543 },
+      ];
+
+      const bowlsPropsBlocks: BlockSpec[] = [
+        // 蕎麦どんぶり（積み重ね＆提供用）＋薬味小箱
+        { pos: [0.22, 1.03, 0.08], size: [0.18, 0.12, 0.18], shade: 1.02, uvSeed: 3550 },
+        { pos: [0.46, 1.03, 0.08], size: [0.18, 0.12, 0.18], shade: 1.0, uvSeed: 3551 },
+        { pos: [0.46, 1.15, 0.08], size: [0.16, 0.1, 0.16], shade: 1.03, uvSeed: 3552 },
+        { pos: [0.18, 1.02, -0.22], size: [0.32, 0.12, 0.2], shade: 0.98, uvSeed: 3553 },
+      ];
+
+      const lanternGlowBlocks: BlockSpec[] = [
+        // 屋台軒先の夜鷹そば提灯
+        { pos: [0.78, 1.64, 0.44], size: [0.2, 0.34, 0.2], shade: 1.0, uvSeed: 3560 },
+      ];
+
+      return {
+        woodCart: buildMergedBlocks(woodCartBlocks, 1.15),
+        roof: buildMergedBlocks(roofBlocks, 1.1),
+        noren: buildMergedBlocks(norenBlocks, 1.3),
+        ironKettle: buildMergedBlocks(ironKettleBlocks, 1.4),
+        bowlsProps: buildMergedBlocks(bowlsPropsBlocks, 1.35),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
+      };
+    })(),
+
+    katsugiYatai: (() => {
+      // === 42. 担ぎ屋台 (天秤棒担ぎ商い屋台・幅2.05m × 奥行0.82m × 高1.42m・+Z前) ===
+      const poleBambooBlocks: BlockSpec[] = [
+        // しなり竹天秤棒＋肩当て当て布巻
+        { pos: [0, 1.24, 0], size: [2.02, 0.075, 0.075], shade: 1.0, uvSeed: 3601 },
+        { pos: [-0.62, 1.23, 0], size: [0.5, 0.085, 0.085], shade: 0.96, uvSeed: 3602 },
+        { pos: [0.62, 1.23, 0], size: [0.5, 0.085, 0.085], shade: 0.96, uvSeed: 3603 },
+      ];
+
+      const cabinetWoodBlocks: BlockSpec[] = [
+        // 左荷箱（引き出し段付き戸棚＋接地脚）
+        { pos: [-0.62, 0.42, 0], size: [0.56, 0.64, 0.52], shade: 0.98, uvSeed: 3610 },
+        { pos: [-0.62, 0.06, 0.2], size: [0.48, 0.12, 0.08], shade: 0.93, uvSeed: 3611 },
+        { pos: [-0.62, 0.06, -0.2], size: [0.48, 0.12, 0.08], shade: 0.93, uvSeed: 3612 },
+        // 右荷箱（湯沸かし・調理台枠＋接地脚）
+        { pos: [0.62, 0.42, 0], size: [0.56, 0.64, 0.52], shade: 0.97, uvSeed: 3613 },
+        { pos: [0.62, 0.06, 0.2], size: [0.48, 0.12, 0.08], shade: 0.93, uvSeed: 3614 },
+        { pos: [0.62, 0.06, -0.2], size: [0.48, 0.12, 0.08], shade: 0.93, uvSeed: 3615 },
+      ];
+
+      const ropeBlocks: BlockSpec[] = [
+        // 左右荷箱を天秤棒へ吊るす麻縄4組
+        ...[-0.82, -0.42, 0.42, 0.82].flatMap((x, idx) => [
+          { pos: [x, 0.96, 0.14] as [number, number, number], size: [0.04, 0.58, 0.04] as [number, number, number], rot: [0.22, 0, 0] as [number, number, number], shade: 1.0, uvSeed: 3620 + idx * 2 },
+          { pos: [x, 0.96, -0.14] as [number, number, number], size: [0.04, 0.58, 0.04] as [number, number, number], rot: [-0.22, 0, 0] as [number, number, number], shade: 1.0, uvSeed: 3621 + idx * 2 },
+        ]),
+      ];
+
+      const ironTrimBlocks: BlockSpec[] = [
+        // 引き出し取っ手金具・小鍋・七輪口
+        { pos: [-0.62, 0.56, 0.27], size: [0.36, 0.05, 0.03], shade: 1.0, uvSeed: 3630 },
+        { pos: [-0.62, 0.36, 0.27], size: [0.36, 0.05, 0.03], shade: 1.0, uvSeed: 3631 },
+        { pos: [0.62, 0.8, 0], size: [0.34, 0.14, 0.34], shade: 0.98, uvSeed: 3632 },
+      ];
+
+      const propsClothBlocks: BlockSpec[] = [
+        // 商い用小皿・木蓋・布巾包み
+        { pos: [-0.62, 0.78, 0.04], size: [0.42, 0.08, 0.36], shade: 1.02, uvSeed: 3640 },
+        { pos: [-0.7, 0.85, 0.04], size: [0.16, 0.08, 0.16], shade: 1.05, uvSeed: 3641 },
+      ];
+
+      const lanternGlowBlocks: BlockSpec[] = [
+        // 天秤棒端の小提灯
+        { pos: [0.94, 1.04, 0.12], size: [0.16, 0.26, 0.16], shade: 1.0, uvSeed: 3650 },
+      ];
+
+      return {
+        poleBamboo: buildMergedBlocks(poleBambooBlocks, 1.25),
+        cabinetWood: buildMergedBlocks(cabinetWoodBlocks, 1.2),
+        rope: buildMergedBlocks(ropeBlocks, 1.5),
+        ironTrim: buildMergedBlocks(ironTrimBlocks, 1.4),
+        propsCloth: buildMergedBlocks(propsClothBlocks, 1.3),
+        lanternGlow: buildMergedBlocks(lanternGlowBlocks, 1.3),
+      };
+    })(),
+
+    furin: (() => {
+      // === 43. 風鈴 (軒先・庭置き木製吊り台＋揺れる江戸硝子風鈴・短冊・幅0.58m × 奥行0.64m × 高1.88m) ===
+      const stoneBaseBlocks: BlockSpec[] = [
+        { pos: [0, 0.07, 0], size: [0.4, 0.14, 0.4], shade: 0.96, uvSeed: 3701 },
+      ];
+
+      const woodStandBlocks: BlockSpec[] = [
+        // 支柱・腕木・控え頬杖
+        { pos: [0, 0.98, -0.06], size: [0.08, 1.72, 0.08], shade: 0.98, uvSeed: 3710 },
+        { pos: [0, 1.82, 0.08], size: [0.07, 0.07, 0.42], shade: 1.0, uvSeed: 3711 },
+        { pos: [0, 1.62, 0.05], size: [0.055, 0.055, 0.3], rot: [-0.72, 0, 0], shade: 0.95, uvSeed: 3712 },
+        { pos: [0, 0.22, -0.06], size: [0.16, 0.16, 0.16], shade: 0.96, uvSeed: 3713 },
+      ];
+
+      // 以下3パートは吊り点 [0, 1.78, 0.22] を原点(0,0,0)としたローカル座標で構築し、useFrameで揺動
+      const glassBellBlocks: BlockSpec[] = [
+        { pos: [0, -0.1, 0], size: [0.12, 0.06, 0.12], shade: 1.04, uvSeed: 3720 },
+        { pos: [0, -0.16, 0], size: [0.18, 0.1, 0.18], shade: 1.0, uvSeed: 3721 },
+        { pos: [0, -0.22, 0], size: [0.2, 0.04, 0.2], shade: 0.97, uvSeed: 3722 },
+      ];
+
+      const brassPartsBlocks: BlockSpec[] = [
+        // 吊り紐・舌（ぜつ：内側の鳴り玉）
+        { pos: [0, -0.04, 0], size: [0.025, 0.08, 0.025], shade: 1.0, uvSeed: 3730 },
+        { pos: [0, -0.22, 0], size: [0.05, 0.06, 0.05], shade: 1.06, uvSeed: 3731 },
+        { pos: [0, -0.29, 0], size: [0.018, 0.1, 0.018], shade: 1.0, uvSeed: 3732 },
+      ];
+
+      const tanzakuBlocks: BlockSpec[] = [
+        // 短冊（風を受けて揺れる朱短冊）
+        { pos: [0, -0.45, 0], size: [0.07, 0.26, 0.015], shade: 1.02, uvSeed: 3740 },
+      ];
+
+      return {
+        stoneBase: buildMergedBlocks(stoneBaseBlocks, 1.05),
+        woodStand: buildMergedBlocks(woodStandBlocks, 1.15),
+        glassBell: buildMergedBlocks(glassBellBlocks, 1.2),
+        brassParts: buildMergedBlocks(brassPartsBlocks, 1.5),
+        tanzaku: buildMergedBlocks(tanzakuBlocks, 1.35),
+      };
+    })(),
+
+    izakaya: (() => {
+      // === 44. 居酒屋・茶屋 (赤提灯・暖簾・菰樽・縁台毛氈＆団子・幅4.2m × 奥行3.15m × 高3.05m・+Z正面) ===
+      const stoneBaseBlocks: BlockSpec[] = [
+        { pos: [0, 0.1, -0.14], size: [3.82, 0.2, 2.38], shade: 0.94, uvSeed: 3801 },
+        { pos: [0, 0.04, 1.34], size: [3.6, 0.08, 0.72], shade: 0.98, uvSeed: 3802 },
+      ];
+
+      const cedarWallsBlocks: BlockSpec[] = [
+        // 柱（正面3スパン＋背面）
+        ...[-1.78, -0.58, 0.62, 1.78].map((x, idx) => ({
+          pos: [x, 1.12, 0.96] as [number, number, number],
+          size: [0.13, 1.88, 0.13] as [number, number, number],
+          shade: 0.98,
+          uvSeed: 3810 + idx,
+        })),
+        { pos: [-1.78, 1.12, -1.24], size: [0.13, 1.88, 0.13], shade: 0.95, uvSeed: 3814 },
+        { pos: [1.78, 1.12, -1.24], size: [0.13, 1.88, 0.13], shade: 0.95, uvSeed: 3815 },
+        // 背面・左右下見板壁
+        { pos: [0, 0.96, -1.24], size: [3.48, 1.54, 0.12], shade: 0.94, uvSeed: 3816 },
+        { pos: [-1.78, 0.96, -0.14], size: [0.12, 1.54, 2.1], shade: 0.95, uvSeed: 3817 },
+        { pos: [1.78, 0.96, -0.14], size: [0.12, 1.54, 2.1], shade: 0.95, uvSeed: 3818 },
+        // 軒桁・赤提灯吊り腕木
+        { pos: [0, 2.02, 0.96], size: [3.74, 0.14, 0.15], shade: 1.0, uvSeed: 3819 },
+        { pos: [0, 2.02, -1.24], size: [3.74, 0.14, 0.15], shade: 0.98, uvSeed: 3820 },
+        { pos: [1.46, 1.88, 1.14], size: [0.07, 0.07, 0.34], shade: 1.0, uvSeed: 3821 },
+        // 正面カウンター腰板（左側）
+        { pos: [-1.18, 0.56, 0.96], size: [1.08, 0.72, 0.11], shade: 0.97, uvSeed: 3822 },
+      ];
+
+      const shikkuiTrimBlocks: BlockSpec[] = [
+        // 上部漆喰帯＆切妻妻壁
+        { pos: [0, 1.84, -1.23], size: [3.5, 0.34, 0.13], shade: 1.0, uvSeed: 3830 },
+        { pos: [0, 1.84, 0.95], size: [3.5, 0.28, 0.13], shade: 1.01, uvSeed: 3831 },
+        { pos: [-1.77, 1.84, -0.14], size: [0.13, 0.34, 2.12], shade: 1.0, uvSeed: 3832 },
+        { pos: [1.77, 1.84, -0.14], size: [0.13, 0.34, 2.12], shade: 1.0, uvSeed: 3833 },
+        { pos: [-1.77, 2.24, -0.14], size: [0.12, 0.28, 1.56], shade: 1.01, uvSeed: 3834 },
+        { pos: [1.77, 2.24, -0.14], size: [0.12, 0.28, 1.56], shade: 1.01, uvSeed: 3835 },
+        { pos: [-1.77, 2.48, -0.14], size: [0.12, 0.2, 0.86], shade: 1.03, uvSeed: 3836 },
+        { pos: [1.77, 2.48, -0.14], size: [0.12, 0.2, 0.86], shade: 1.03, uvSeed: 3837 },
+      ];
+
+      const woodDeckBlocks: BlockSpec[] = [
+        // 店頭渡しカウンター＆屋外縁台（腰掛け）＆お品書き木札
+        { pos: [-1.18, 0.9, 1.04], size: [1.14, 0.08, 0.28], shade: 1.02, uvSeed: 3840 },
+        // 屋外縁台（右側・+Z）
+        { pos: [0.84, 0.38, 1.38], size: [1.62, 0.08, 0.56], shade: 1.03, uvSeed: 3841 },
+        { pos: [0.22, 0.2, 1.38], size: [0.1, 0.34, 0.44], shade: 0.96, uvSeed: 3842 },
+        { pos: [1.46, 0.2, 1.38], size: [0.1, 0.34, 0.44], shade: 0.96, uvSeed: 3843 },
+        // 酒樽置き台＆お品書き木札
+        { pos: [-1.36, 0.24, 1.34], size: [0.88, 0.1, 0.52], shade: 0.95, uvSeed: 3844 },
+        { pos: [1.18, 1.38, 1.04], size: [0.36, 0.56, 0.05], shade: 1.05, uvSeed: 3845 },
+      ];
+
+      const shojiLatticeBlocks: BlockSpec[] = [
+        // 店内格子引き戸・窓障子
+        { pos: [-1.18, 1.34, 0.96], size: [1.04, 0.74, 0.08], shade: 1.0, uvSeed: 3850 },
+        { pos: [0.02, 0.98, 0.88], size: [1.1, 1.54, 0.08], shade: 0.98, uvSeed: 3851 },
+        { pos: [1.2, 1.24, 0.96], size: [1.0, 0.94, 0.08], shade: 1.0, uvSeed: 3852 },
+      ];
+
+      const kawaraRoofBlocks: BlockSpec[] = [
+        // 本瓦切妻屋根＋深めの正面街道庇
+        { pos: [0, 2.16, -0.14], size: [4.1, 0.11, 2.68], shade: 0.96, uvSeed: 3860 },
+        { pos: [0, 2.31, -0.14], size: [4.06, 0.13, 2.1], shade: 0.99, uvSeed: 3861 },
+        { pos: [0, 2.47, -0.14], size: [4.02, 0.13, 1.48], shade: 1.02, uvSeed: 3862 },
+        { pos: [0, 2.63, -0.14], size: [3.98, 0.12, 0.86], shade: 1.05, uvSeed: 3863 },
+        { pos: [0, 2.78, -0.14], size: [4.02, 0.14, 0.24], shade: 1.07, uvSeed: 3864 },
+        { pos: [0, 1.78, 1.22], size: [3.74, 0.09, 0.62], rot: [0.18, 0, 0], shade: 0.98, uvSeed: 3865 },
+      ];
+
+      const clothIndigoBlocks: BlockSpec[] = [
+        // 入口紺暖簾（3連）
+        ...[-0.32, 0.02, 0.36].map((x, idx) => ({
+          pos: [x, 1.42, 1.12] as [number, number, number],
+          size: [0.3, 0.58, 0.035] as [number, number, number],
+          rot: [-0.04, 0, 0] as [number, number, number],
+          shade: idx % 2 === 0 ? 1.0 : 0.96,
+          uvSeed: 3870 + idx,
+        })),
+      ];
+
+      const clothCrimsonBlocks: BlockSpec[] = [
+        // 茶屋・居酒屋定番の赤い縁台毛氈（もうせん）
+        { pos: [0.84, 0.435, 1.38], size: [1.56, 0.04, 0.54], shade: 1.02, uvSeed: 3880 },
+        { pos: [0.84, 0.36, 1.66], size: [1.56, 0.16, 0.03], shade: 0.97, uvSeed: 3881 },
+      ];
+
+      const sakeBarrelsBlocks: BlockSpec[] = [
+        // 店頭の菰樽（こもだる・酒樽2段）
+        { pos: [-1.54, 0.46, 1.34], size: [0.36, 0.36, 0.36], shade: 1.0, uvSeed: 3890 },
+        { pos: [-1.14, 0.46, 1.34], size: [0.36, 0.36, 0.36], shade: 0.97, uvSeed: 3891 },
+        { pos: [-1.34, 0.82, 1.34], size: [0.35, 0.35, 0.35], shade: 1.03, uvSeed: 3892 },
+      ];
+
+      const ropeBlocks: BlockSpec[] = [
+        // 菰樽の縄締め帯
+        { pos: [-1.54, 0.36, 1.34], size: [0.38, 0.045, 0.38], shade: 1.0, uvSeed: 3900 },
+        { pos: [-1.54, 0.56, 1.34], size: [0.38, 0.045, 0.38], shade: 1.0, uvSeed: 3901 },
+        { pos: [-1.14, 0.36, 1.34], size: [0.38, 0.045, 0.38], shade: 1.0, uvSeed: 3902 },
+        { pos: [-1.14, 0.56, 1.34], size: [0.38, 0.045, 0.38], shade: 1.0, uvSeed: 3903 },
+        { pos: [-1.34, 0.72, 1.34], size: [0.37, 0.045, 0.37], shade: 1.0, uvSeed: 3904 },
+        { pos: [-1.34, 0.92, 1.34], size: [0.37, 0.045, 0.37], shade: 1.0, uvSeed: 3905 },
+      ];
+
+      const dangoTrayBlocks: BlockSpec[] = [
+        // 縁台の上の団子＆湯呑み
+        { pos: [0.66, 0.51, 1.38], size: [0.06, 0.05, 0.06], shade: 1.04, uvSeed: 3910 },
+        { pos: [0.74, 0.51, 1.38], size: [0.06, 0.05, 0.06], shade: 1.0, uvSeed: 3911 },
+        { pos: [0.82, 0.51, 1.38], size: [0.06, 0.05, 0.06], shade: 1.02, uvSeed: 3912 },
+        { pos: [1.14, 0.52, 1.34], size: [0.08, 0.08, 0.08], shade: 1.0, uvSeed: 3913 },
+      ];
+
+      const lacquerTrayBlocks: BlockSpec[] = [
+        // お盆＆徳利（とっくり）
+        { pos: [0.74, 0.47, 1.38], size: [0.3, 0.03, 0.22], shade: 1.0, uvSeed: 3920 },
+        { pos: [1.06, 0.54, 1.42], size: [0.09, 0.16, 0.09], shade: 1.02, uvSeed: 3921 },
+      ];
+
+      const redLanternBlocks: BlockSpec[] = [
+        // 居酒屋軒先の赤提灯
+        { pos: [1.46, 1.58, 1.24], size: [0.24, 0.42, 0.24], shade: 1.0, uvSeed: 3930 },
+      ];
+
+      return {
+        stoneBase: buildMergedBlocks(stoneBaseBlocks, 1.0),
+        cedarWalls: buildMergedBlocks(cedarWallsBlocks, 1.05),
+        shikkuiTrim: buildMergedBlocks(shikkuiTrimBlocks, 1.0),
+        woodDeck: buildMergedBlocks(woodDeckBlocks, 1.2),
+        shojiLattice: buildMergedBlocks(shojiLatticeBlocks, 1.25),
+        kawaraRoof: buildMergedBlocks(kawaraRoofBlocks, 1.05),
+        clothIndigo: buildMergedBlocks(clothIndigoBlocks, 1.3),
+        clothCrimson: buildMergedBlocks(clothCrimsonBlocks, 1.3),
+        sakeBarrels: buildMergedBlocks(sakeBarrelsBlocks, 1.35),
+        rope: buildMergedBlocks(ropeBlocks, 1.5),
+        dangoTray: buildMergedBlocks(dangoTrayBlocks, 1.4),
+        lacquerTray: buildMergedBlocks(lacquerTrayBlocks, 1.4),
+        redLantern: buildMergedBlocks(redLanternBlocks, 1.3),
       };
     })(),
   };

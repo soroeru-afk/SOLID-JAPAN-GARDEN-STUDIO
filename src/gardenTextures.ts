@@ -1018,6 +1018,9 @@ export interface GardenMaterialLibrary {
   horseCoat: THREE.MeshStandardMaterial;
   agedCedar: THREE.MeshStandardMaterial;
   willowLeaf: THREE.MeshStandardMaterial;
+  redLanternDay: THREE.MeshStandardMaterial;
+  redLanternNight: THREE.MeshStandardMaterial;
+  glassFurin: THREE.MeshPhysicalMaterial;
 }
 
 let cachedLibrary: GardenMaterialLibrary | null = null;
@@ -1178,6 +1181,15 @@ export function getGardenMaterials(): GardenMaterialLibrary {
     baseHex: '#ffd97d',
     secondaryHex: '#fff3c4',
     accentHex: '#3a342a',
+  });
+
+  const redLanternTex = createPixelTextureSet({
+    seed: 602,
+    size: 16,
+    kind: 'lanternGlow',
+    baseHex: '#c9382a',
+    secondaryHex: '#eb634c',
+    accentHex: '#2e1613',
   });
 
   const sandRakedTex = createPixelTextureSet({
@@ -1788,6 +1800,32 @@ export function getGardenMaterials(): GardenMaterialLibrary {
       metalness: 0.0,
       vertexColors: true,
     }),
+    redLanternDay: new THREE.MeshStandardMaterial({
+      map: redLanternTex.map,
+      bumpMap: redLanternTex.bumpMap,
+      bumpScale: 0.015,
+      roughnessMap: redLanternTex.roughnessMap,
+      roughness: 0.72,
+    }),
+    redLanternNight: new THREE.MeshStandardMaterial({
+      map: redLanternTex.map,
+      bumpMap: redLanternTex.bumpMap,
+      bumpScale: 0.015,
+      emissiveMap: redLanternTex.map,
+      emissive: new THREE.Color('#ff5a36'),
+      emissiveIntensity: 1.9,
+      roughness: 0.58,
+    }),
+    glassFurin: new THREE.MeshPhysicalMaterial({
+      color: '#9ad8e6',
+      roughness: 0.12,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      transparent: true,
+      opacity: 0.84,
+      vertexColors: true,
+    }),
   };
 
   return cachedLibrary;
@@ -1805,21 +1843,21 @@ function createPairedGroundTextures(opts: Omit<PatternOptions, 'repeat'>): {
   tileTex: PixelTextureSet;
 } {
   const tileTex = createPixelTextureSet({ ...opts, repeat: [1, 1] });
-  // 42m×42mの地面で1m=1タイル(32px)となるよう42×42リピートを設定（キャンバス要素を共有）
+  // 70m×70mの地面で1m=1タイル(32px)となるよう70×70リピートを設定（キャンバス要素を共有）
   const baseMap = configureTexture(
     new THREE.CanvasTexture(tileTex.map.image as HTMLCanvasElement),
     true,
-    [42, 42]
+    [70, 70]
   );
   const baseBump = configureTexture(
     new THREE.CanvasTexture(tileTex.bumpMap.image as HTMLCanvasElement),
     false,
-    [42, 42]
+    [70, 70]
   );
   const baseRough = configureTexture(
     new THREE.CanvasTexture(tileTex.roughnessMap.image as HTMLCanvasElement),
     false,
-    [42, 42]
+    [70, 70]
   );
 
   return {

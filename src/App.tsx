@@ -16,7 +16,8 @@ import {
   Music, Volume2, VolumeX, FileAudio, FilePlus2, Save, AlertTriangle, EyeOff, Archive, Flame, AlignJustify,
   History, Pin, LocateFixed, BookmarkCheck, BookmarkPlus, Pencil, Check, ArrowUp, ArrowDown, CopyPlus,
   Folder, FolderCheck, ExternalLink,
-  Bell, DoorOpen, ShieldAlert, Warehouse, Ship, Sailboat, Anchor, Trees, Columns2, Disc
+  Bell, DoorOpen, ShieldAlert, Warehouse, Ship, Sailboat, Anchor, Trees, Columns2, Disc,
+  Store, Utensils, Tent, LampCeiling, Soup, Package, ShoppingCart, Wind
 } from 'lucide-react';
 import {
   loadPatternsFromIndexedDb,
@@ -110,7 +111,22 @@ type ObjType =
   | 'yanagi'
   | 'yakatabune'
   | 'watashibune'
-  | 'chokibune';
+  | 'chokibune'
+  | 'shoka'
+  | 'daihachiguruma'
+  | 'ojizo'
+  | 'goyoChochin'
+  | 'sobaYatai'
+  | 'katsugiYatai'
+  | 'furin'
+  | 'izakaya';
+
+const SITE_TILE_MIN = -34;
+const SITE_TILE_MAX = 33;
+const SITE_GRID_SIZE = 68;
+const SITE_PLANE_SIZE = 70;
+const SITE_HALF_BOUND = 33.5;
+const SITE_OBSTACLE_BOUND = 33.0;
 
 type ViewMode = 'top' | '3d' | 'street';
 type StudioMode = 'edit' | 'showcase';
@@ -220,6 +236,14 @@ const ITEM_NAMES: Record<ObjType, string> = {
   yakatabune: '屋形船',
   watashibune: '渡し船',
   chokibune: '猪牙舟',
+  shoka: '商家（暖簾）',
+  daihachiguruma: '大八車',
+  ojizo: 'お地蔵様・小祠',
+  goyoChochin: '御用・高張提灯',
+  sobaYatai: '蕎麦屋台',
+  katsugiYatai: '担ぎ屋台',
+  furin: '風鈴',
+  izakaya: '居酒屋・茶屋',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -270,6 +294,8 @@ const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
   'yakatabune',
   'watashibune',
   'chokibune',
+  'shoka',
+  'izakaya',
 ]);
 
 const AUTO_CLIMB_TYPES = new Set<ObjType>([
@@ -294,6 +320,10 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'yakatabune',
   'watashibune',
   'chokibune',
+  'ojizo',
+  'goyoChochin',
+  'furin',
+  'katsugiYatai',
 ]);
 
 const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja']);
@@ -327,13 +357,13 @@ function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig |
         : 1.15;
   const zoneHalfW =
     typeof obj.zoneHalfW === 'number' && Number.isFinite(obj.zoneHalfW)
-      ? Math.max(1.0, Math.min(16.0, obj.zoneHalfW))
+      ? Math.max(1.0, Math.min(30.0, obj.zoneHalfW))
       : type === 'horse'
         ? 5.5
         : 3.5;
   const zoneHalfD =
     typeof obj.zoneHalfD === 'number' && Number.isFinite(obj.zoneHalfD)
-      ? Math.max(1.0, Math.min(16.0, obj.zoneHalfD))
+      ? Math.max(1.0, Math.min(30.0, obj.zoneHalfD))
       : type === 'horse'
         ? 5.5
         : 3.5;
@@ -350,7 +380,10 @@ function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig |
             Number.isFinite(wp[1])
         )
         .slice(0, 24)
-        .map(([wx, wz]) => [Math.max(-19, Math.min(19, wx)), Math.max(-19, Math.min(19, wz))])
+        .map(([wx, wz]) => [
+          Math.max(-SITE_OBSTACLE_BOUND, Math.min(SITE_OBSTACLE_BOUND, wx)),
+          Math.max(-SITE_OBSTACLE_BOUND, Math.min(SITE_OBSTACLE_BOUND, wz)),
+        ])
     : [];
 
   return { kind, speed, zoneHalfW, zoneHalfD, waypoints, routeMode };
@@ -394,13 +427,25 @@ function getObstacleRadius(type: ObjType, scale: number): number {
     case 'watashibune':
     case 'chokibune':
       return 1.35 * scale;
+    case 'daihachiguruma':
+      return 1.15 * scale;
+    case 'ojizo':
+      return 0.72 * scale;
+    case 'goyoChochin':
+      return 0.42 * scale;
+    case 'sobaYatai':
+      return 1.05 * scale;
+    case 'katsugiYatai':
+      return 0.95 * scale;
+    case 'furin':
+      return 0.36 * scale;
     default:
       return 0;
   }
 }
 
 function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], selfId: string): boolean {
-  if (Math.abs(x) > 19.0 || Math.abs(z) > 19.0) return false;
+  if (Math.abs(x) > SITE_OBSTACLE_BOUND || Math.abs(z) > SITE_OBSTACLE_BOUND) return false;
   for (const o of objects) {
     if (o.id === selfId) continue;
     const s = o.scale || 1.0;
@@ -462,6 +507,36 @@ function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], 
       const along = Math.abs(dx * ux + dz * uz);
       const perp = Math.abs(dx * vx + dz * vz);
       if (along < 1.55 * s + 0.45 && perp < 1.25 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'shoka') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 1.85 * s + 0.45 && perp < 1.4 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'izakaya') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.05 * s + 0.45 && perp < 1.5 * s + 0.45) {
         return false;
       }
       continue;
@@ -650,7 +725,7 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
 
 // === カメラコントローラ（Google Earth / Maps 風プリセット遷移） ===
 const CAMERA_PRESETS: Record<ViewMode, { pos: [number, number, number]; target: [number, number, number] }> = {
-  top: { pos: [0, 52, 0.01], target: [0, 0, 0] },
+  top: { pos: [0, 82, 0.01], target: [0, 0, 0] },
   '3d': { pos: [0, 14, 19], target: [0, 0, 0] },
   street: { pos: [0, 2.3, 12.5], target: [0, 1.3, 0] },
 };
@@ -872,9 +947,9 @@ function CameraController({
           const bx = ax + offX;
           const bz = az + offZ;
           _camGoalPos.set(
-            Math.max(-23, Math.min(23, bx)),
+            Math.max(-38, Math.min(38, bx)),
             Math.max(1.0, ay + droneConfig.followHeight),
-            Math.max(-23, Math.min(23, bz))
+            Math.max(-38, Math.min(38, bz))
           );
           _camGoalLook.set(ax, ay + 1.05, az);
           lambda = 4.2;
@@ -954,7 +1029,7 @@ function CameraController({
       mouseButtons={mouseButtons}
       minPolarAngle={0.005}
       maxPolarAngle={viewMode === 'top' && studioMode === 'edit' ? Math.PI / 5 : Math.PI / 2 - 0.04}
-      maxDistance={80}
+      maxDistance={120}
       minDistance={2}
       onStart={() => {
         transitionRef.current.active = false;
@@ -1118,7 +1193,7 @@ function SceneEnvironment({ timeOfDay }: { timeOfDay: 'day' | 'evening' | 'night
 }
 
 // === 部分地面タイルレンダラ（InstancedMesh・質感ごとに1ドローコール） ===
-const MAX_GROUND_TILES = 1600;
+const MAX_GROUND_TILES = 4800;
 const _tileDummy = new THREE.Object3D();
 const _tileColor = new THREE.Color();
 const _tilePlaneGeo = (() => {
@@ -1192,7 +1267,7 @@ function PartialGroundTiles({ groundTiles }: { groundTiles: Record<string, Groun
       const gx = Number(key.slice(0, sep));
       const gz = Number(key.slice(sep + 1));
       if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
-      if (gx < -20 || gx > 19 || gz < -20 || gz > 19) continue;
+      if (gx < SITE_TILE_MIN || gx > SITE_TILE_MAX || gz < SITE_TILE_MIN || gz > SITE_TILE_MAX) continue;
       if (!buckets[tile.texture]) continue;
       buckets[tile.texture].push({ gx, gz, tile });
     }
@@ -1561,6 +1636,70 @@ function PlacementGhost({
           <>
             <mesh geometry={geos.chokibune.hullWood} material={ghostMat} />
             <mesh geometry={geos.chokibune.awning} material={wireMat} />
+          </>
+        );
+      case 'shoka':
+        return (
+          <>
+            <mesh geometry={geos.shoka.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.shoka.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.shoka.norenIndigo} material={wireMat} />
+            <mesh geometry={geos.shoka.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'daihachiguruma':
+        return (
+          <>
+            <mesh geometry={geos.daihachiguruma.woodFrame} material={ghostMat} />
+            <mesh geometry={geos.daihachiguruma.wheels} material={wireMat} />
+            <mesh geometry={geos.daihachiguruma.cargoStraw} material={ghostMat} />
+          </>
+        );
+      case 'ojizo':
+        return (
+          <>
+            <mesh geometry={geos.ojizo.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.ojizo.jizoStone} material={ghostMat} />
+            <mesh geometry={geos.ojizo.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'goyoChochin':
+        return (
+          <>
+            <mesh geometry={geos.goyoChochin.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.goyoChochin.woodStand} material={ghostMat} />
+            <mesh geometry={geos.goyoChochin.lanternGlow} material={wireMat} />
+          </>
+        );
+      case 'sobaYatai':
+        return (
+          <>
+            <mesh geometry={geos.sobaYatai.woodCart} material={ghostMat} />
+            <mesh geometry={geos.sobaYatai.roof} material={wireMat} />
+            <mesh geometry={geos.sobaYatai.lanternGlow} material={wireMat} />
+          </>
+        );
+      case 'katsugiYatai':
+        return (
+          <>
+            <mesh geometry={geos.katsugiYatai.cabinetWood} material={ghostMat} />
+            <mesh geometry={geos.katsugiYatai.poleBamboo} material={wireMat} />
+          </>
+        );
+      case 'furin':
+        return (
+          <>
+            <mesh geometry={geos.furin.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.furin.woodStand} material={wireMat} />
+          </>
+        );
+      case 'izakaya':
+        return (
+          <>
+            <mesh geometry={geos.izakaya.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.izakaya.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.izakaya.kawaraRoof} material={wireMat} />
+            <mesh geometry={geos.izakaya.redLantern} material={wireMat} />
           </>
         );
     }
@@ -2837,6 +2976,329 @@ function Chokibune({ position, rotation, scale, isDragging, isSelected, onPointe
   );
 }
 
+// 37. 商家（暖簾付き・卯建・夜間格子障子点灯）
+function Shoka({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().shoka, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiTrim} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.norenIndigo} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      {isLit && (
+        <pointLight
+          position={[0, 1.48, 1.45]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 3.1 : 1.3}
+          distance={8}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.5, 0.08]}>
+          <boxGeometry args={[3.94, 3.06, 3.04]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 38. 大八車（木製車輪・鉄輪・米俵積載）
+function Daihachiguruma({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().daihachiguruma, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.woodFrame} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.wheels} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.ironRim} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.cargoStraw} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.56, 0.1]}>
+          <boxGeometry args={[1.38, 1.15, 2.52]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 39. お地蔵様・小祠（石造地蔵・赤前垂れ・木製祠）
+function Ojizo({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().ojizo, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.jizoStone} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.clothCrimson} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.shrineWood} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.bambooVase} material={mats.bambooGreen} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.88, 0.04]}>
+          <boxGeometry args={[1.34, 1.78, 1.28]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 40. 御用・高張提灯（自立型竿提灯・夜間点灯）
+function GoyoChochin({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().goyoChochin, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodStand} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.ironTrim} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0, 1.98, 0.42]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.6 : 1.1}
+          distance={7}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.28, 0.14]}>
+          <boxGeometry args={[0.72, 2.58, 0.84]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 41. 蕎麦屋台（夜鷹そば・二八そば・提灯夜間点灯）
+function SobaYatai({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().sobaYatai, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.woodCart} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.roof} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.noren} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.ironKettle} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.bowlsProps} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0.78, 1.66, 0.56]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.8 : 1.2}
+          distance={7}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[-0.08, 1.15, 0.14]}>
+          <boxGeometry args={[2.22, 2.34, 1.62]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 42. 担ぎ屋台（天秤棒・荷箱・小提灯夜間点灯）
+function KatsugiYatai({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().katsugiYatai, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.poleBamboo} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.cabinetWood} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.ironTrim} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.propsCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0.94, 1.06, 0.28]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 1.8 : 0.8}
+          distance={5}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.72, 0.02]}>
+          <boxGeometry args={[2.14, 1.48, 0.86]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 43. 風鈴（木製吊り台＋揺れる硝子風鈴・朱短冊）
+function Furin({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().furin, []);
+  const bellGroupRef = useRef<THREE.Group>(null);
+  const phase = useMemo(() => (position[0] * 0.7 + position[2] * 1.1), [position[0], position[2]]);
+
+  useFrame(({ clock }) => {
+    const g = bellGroupRef.current;
+    if (!g) return;
+    const t = clock.getElapsedTime();
+    g.rotation.z = Math.sin(t * 2.1 + phase) * 0.08 + Math.sin(t * 4.5 + phase) * 0.03;
+    g.rotation.x = Math.cos(t * 1.7 + phase) * 0.05;
+  });
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodStand} material={mats.agedCedar} castShadow receiveShadow />
+      <group ref={bellGroupRef} position={[0, 1.78, 0.22]}>
+        <mesh geometry={geos.glassBell} material={mats.glassFurin} castShadow />
+        <mesh geometry={geos.brassParts} material={mats.brass} castShadow />
+        <mesh geometry={geos.tanzaku} material={mats.clothCrimson} castShadow />
+      </group>
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.96, 0.08]}>
+          <boxGeometry args={[0.62, 1.94, 0.68]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 44. 居酒屋・茶屋（赤提灯・紺暖簾・菰樽・縁台赤毛氈＆団子・徳利）
+function Izakaya({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().izakaya, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiTrim} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.clothIndigo} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.clothCrimson} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.sakeBarrels} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.dangoTray} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.lacquerTray} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.redLantern} material={isLit ? mats.redLanternNight : mats.redLanternDay} />
+      {isLit && (
+        <>
+          <pointLight
+            position={[0, 1.48, 1.38]}
+            color="#ffbe66"
+            intensity={timeOfDay === 'night' ? 2.6 : 1.1}
+            distance={8}
+            decay={2}
+          />
+          <pointLight
+            position={[1.46, 1.62, 1.42]}
+            color="#ff6a45"
+            intensity={timeOfDay === 'night' ? 2.2 : 1.0}
+            distance={6}
+            decay={2}
+          />
+        </>
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.5, 0.14]}>
+          <boxGeometry args={[4.28, 3.06, 3.24]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   samuraiHat: 1.93,
   samuraiChonmage: 1.85,
@@ -3812,10 +4274,10 @@ function pickPatrolTarget(
   detectHeight?: (x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number,
   actorIdSet?: Set<string>
 ): [number, number] {
-  const minX = Math.max(-18.8, obj.position[0] - motion.zoneHalfW);
-  const maxX = Math.min(18.8, obj.position[0] + motion.zoneHalfW);
-  const minZ = Math.max(-18.8, obj.position[2] - motion.zoneHalfD);
-  const maxZ = Math.min(18.8, obj.position[2] + motion.zoneHalfD);
+  const minX = Math.max(-32.8, obj.position[0] - motion.zoneHalfW);
+  const maxX = Math.min(32.8, obj.position[0] + motion.zoneHalfW);
+  const minZ = Math.max(-32.8, obj.position[2] - motion.zoneHalfD);
+  const maxZ = Math.min(32.8, obj.position[2] + motion.zoneHalfD);
   const onHighRoof = ROOF_CLIMB_TYPES.has(obj.type) && obj.position[1] >= 1.5;
 
   for (let i = 0; i < (onHighRoof ? 24 : 14); i++) {
@@ -4117,10 +4579,10 @@ function MotionOverlay3D({
   if (motion.kind === 'patrol') {
     const cx = actor.position[0];
     const cz = actor.position[2];
-    const minX = Math.max(-19.2, cx - motion.zoneHalfW);
-    const maxX = Math.min(19.2, cx + motion.zoneHalfW);
-    const minZ = Math.max(-19.2, cz - motion.zoneHalfD);
-    const maxZ = Math.min(19.2, cz + motion.zoneHalfD);
+    const minX = Math.max(-33.2, cx - motion.zoneHalfW);
+    const maxX = Math.min(33.2, cx + motion.zoneHalfW);
+    const minZ = Math.max(-33.2, cz - motion.zoneHalfD);
+    const maxZ = Math.min(33.2, cz + motion.zoneHalfD);
     const midX = (minX + maxX) * 0.5;
     const midZ = (minZ + maxZ) * 0.5;
     const w = Math.max(0.5, maxX - minX);
@@ -4188,6 +4650,211 @@ function MotionOverlay3D({
   );
 }
 
+// === 配置サポート用 ガイドライン（縦線・横線・井桁「井」） ===
+type GuideLineKind = 'vLine' | 'hLine' | 'igeta';
+
+interface GuideLineItem {
+  id: string;
+  kind: GuideLineKind;
+  x: number;
+  z: number;
+  width: number;     // 横線の長さ、または井桁の内枠X幅
+  depth: number;     // 縦線の長さ、または井桁の内枠Z奥行
+  armExtend: number; // 井桁の交差点から外側への延び長さ
+  rotationY: number;
+  color: string;
+  visible: boolean;
+}
+
+const GUIDE_STORAGE_KEY = 'solid_garden_guides';
+const SHOW_GUIDES_STORAGE_KEY = 'solid_garden_show_guides';
+const SHOW_GRID_STORAGE_KEY = 'solid_garden_show_grid';
+const DEFAULT_GUIDE_COLOR = '#22c55e';
+const GUIDE_COLOR_SWATCHES = ['#22c55e', '#ffffff', '#111827', '#f59e0b'] as const;
+const NOOP_RAYCAST = () => {};
+
+function GuideVLineIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <line x1="6" y1="1.2" x2="6" y2="10.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function GuideHLineIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <line x1="1.2" y1="6" x2="10.8" y2="6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+function GuideIgetaIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <line x1="4" y1="1.2" x2="4" y2="10.8" stroke="currentColor" strokeWidth="1.35" />
+      <line x1="8" y1="1.2" x2="8" y2="10.8" stroke="currentColor" strokeWidth="1.35" />
+      <line x1="1.2" y1="4" x2="10.8" y2="4" stroke="currentColor" strokeWidth="1.35" />
+      <line x1="1.2" y1="8" x2="10.8" y2="8" stroke="currentColor" strokeWidth="1.35" />
+    </svg>
+  );
+}
+
+function buildGuideBars(guide: GuideLineItem): { cx: number; cz: number; sx: number; sz: number }[] {
+  if (guide.kind === 'vLine') {
+    return [{ cx: 0, cz: 0, sx: 0.068, sz: Math.max(2, guide.depth) }];
+  }
+  if (guide.kind === 'hLine') {
+    return [{ cx: 0, cz: 0, sx: Math.max(2, guide.width), sz: 0.068 }];
+  }
+  const halfW = Math.max(2, guide.width) * 0.5;
+  const halfD = Math.max(2, guide.depth) * 0.5;
+  const arm = Math.max(0, guide.armExtend);
+  const fullX = halfW * 2 + arm * 2;
+  const fullZ = halfD * 2 + arm * 2;
+  return [
+    { cx: -halfW, cz: 0, sx: 0.068, sz: fullZ },
+    { cx: halfW, cz: 0, sx: 0.068, sz: fullZ },
+    { cx: 0, cz: -halfD, sx: fullX, sz: 0.068 },
+    { cx: 0, cz: halfD, sx: fullX, sz: 0.068 },
+  ];
+}
+
+function GuideLinesOverlay3D({
+  guideLines,
+  showGuides,
+  selectedGuideId,
+  draggingGuideId,
+  interactive,
+  onPointerDownGuide,
+}: {
+  guideLines: GuideLineItem[];
+  showGuides: boolean;
+  selectedGuideId: string | null;
+  draggingGuideId: string | null;
+  interactive: boolean;
+  onPointerDownGuide: (e: any, guide: GuideLineItem) => void;
+}) {
+  if (!showGuides || guideLines.length === 0) return null;
+
+  return (
+    <group>
+      {guideLines.map((guide) => {
+        if (!guide.visible) return null;
+        const isSelected = interactive && selectedGuideId === guide.id;
+        const isDragging = interactive && draggingGuideId === guide.id;
+        const bars = buildGuideBars(guide);
+        const thicknessMul = isSelected ? 1.55 : 1.0;
+        const heightY = isSelected ? 0.022 : 0.014;
+        const yPos = isSelected ? 0.032 : 0.026;
+        const hitPad = 0.52;
+
+        return (
+          <group
+            key={guide.id}
+            position={[guide.x, yPos, guide.z]}
+            rotation={[0, guide.rotationY, 0]}
+          >
+            {bars.map((bar, idx) => (
+              <group key={idx} position={[bar.cx, 0, bar.cz]}>
+                <mesh raycast={NOOP_RAYCAST} renderOrder={2}>
+                  <boxGeometry args={[bar.sx * thicknessMul, heightY, bar.sz * thicknessMul]} />
+                  <meshBasicMaterial
+                    color={guide.color}
+                    transparent
+                    opacity={isDragging ? 0.98 : isSelected ? 0.95 : 0.85}
+                    depthWrite={false}
+                  />
+                </mesh>
+                {isSelected && (
+                  <mesh position={[0, -0.004, 0]} raycast={NOOP_RAYCAST} renderOrder={1}>
+                    <boxGeometry args={[bar.sx * thicknessMul + 0.09, 0.008, bar.sz * thicknessMul + 0.09]} />
+                    <meshBasicMaterial color="#d97706" transparent opacity={0.45} depthWrite={false} />
+                  </mesh>
+                )}
+                {interactive && (
+                  <mesh
+                    position={[0, 0.01, 0]}
+                    onPointerDown={(e) => onPointerDownGuide(e, guide)}
+                  >
+                    <boxGeometry args={[Math.max(bar.sx, hitPad), 0.14, Math.max(bar.sz, hitPad)]} />
+                    <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                  </mesh>
+                )}
+              </group>
+            ))}
+
+            {interactive && (
+              <group position={[0, 0.015, 0]}>
+                <mesh
+                  rotation={[-Math.PI / 2, 0, Math.PI / 4]}
+                  onPointerDown={(e) => onPointerDownGuide(e, guide)}
+                  renderOrder={3}
+                >
+                  <ringGeometry args={[isSelected ? 0.22 : 0.16, isSelected ? 0.38 : 0.28, 4]} />
+                  <meshBasicMaterial
+                    color={isSelected ? '#f59e0b' : guide.color}
+                    transparent
+                    opacity={isSelected ? 0.95 : 0.72}
+                    side={THREE.DoubleSide}
+                    depthWrite={false}
+                  />
+                </mesh>
+                <mesh
+                  rotation={[-Math.PI / 2, 0, 0]}
+                  onPointerDown={(e) => onPointerDownGuide(e, guide)}
+                >
+                  <circleGeometry args={[0.55, 8]} />
+                  <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                </mesh>
+              </group>
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function GuidePlacementGhost3D({
+  kind,
+  point,
+  color,
+}: {
+  kind: GuideLineKind;
+  point: [number, number];
+  color: string;
+}) {
+  const preview: GuideLineItem = {
+    id: 'ghost',
+    kind,
+    x: point[0],
+    z: point[1],
+    width: kind === 'igeta' ? 40 : 68,
+    depth: kind === 'igeta' ? 40 : 68,
+    armExtend: kind === 'igeta' ? 14 : 0,
+    rotationY: 0,
+    color,
+    visible: true,
+  };
+  const bars = buildGuideBars(preview);
+
+  return (
+    <group position={[point[0], 0.035, point[1]]}>
+      {bars.map((bar, idx) => (
+        <mesh key={idx} position={[bar.cx, 0, bar.cz]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[bar.sx * 1.4, 0.02, bar.sz * 1.4]} />
+          <meshBasicMaterial color={color} transparent opacity={0.58} depthWrite={false} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 4]} raycast={NOOP_RAYCAST}>
+        <ringGeometry args={[0.2, 0.36, 4]} />
+        <meshBasicMaterial color="#f59e0b" transparent opacity={0.85} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 // === メインアプリケーション ===
 const STORAGE_KEY = 'solid_garden_objects';
 const GROUND_STORAGE_KEY = 'solid_garden_ground';
@@ -4212,6 +4879,7 @@ interface GardenPattern {
   objects: GardenObject[];
   groundConfig: GroundConfig;
   groundTiles: Record<string, GroundTile>;
+  guideLines?: GuideLineItem[];
   backdropTone: number;
   timeOfDay: 'day' | 'evening' | 'night';
   wallColor: string;
@@ -4228,6 +4896,7 @@ interface GardenPresetPayload {
   objects: GardenObject[];
   groundConfig: GroundConfig;
   groundTiles: Record<string, GroundTile>;
+  guideLines?: GuideLineItem[];
   backdropTone?: number;
   timeOfDay?: 'day' | 'evening' | 'night';
   wallColor?: string;
@@ -4261,9 +4930,9 @@ function sanitizeCameraPose(raw: unknown): CameraPose | null {
     clampNum(obj.pos[2], -120, 120, 19),
   ];
   const target: [number, number, number] = [
-    clampNum(obj.target[0], -40, 40, 0),
+    clampNum(obj.target[0], -50, 50, 0),
     clampNum(obj.target[1], -5, 25, 0),
-    clampNum(obj.target[2], -40, 40, 0),
+    clampNum(obj.target[2], -50, 50, 0),
   ];
   const dx = pos[0] - target[0];
   const dy = pos[1] - target[1];
@@ -4424,10 +5093,72 @@ function sanitizeGroundTiles(raw: unknown): Record<string, GroundTile> {
     const gx = Number(parts[0]);
     const gz = Number(parts[1]);
     if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
-    if (gx < -20 || gx > 19 || gz < -20 || gz > 19) continue;
+    if (gx < SITE_TILE_MIN || gx > SITE_TILE_MAX || gz < SITE_TILE_MIN || gz > SITE_TILE_MAX) continue;
     result[`${gx},${gz}`] = sanitizeGroundConfig(val, DEFAULT_BRUSH_CONFIG);
   }
   return result;
+}
+
+function cloneGuideLines(list: GuideLineItem[]): GuideLineItem[] {
+  return list.map((g) => ({ ...g }));
+}
+
+function sanitizeGuideLines(raw: unknown): GuideLineItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
+  const out: GuideLineItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const kind: GuideLineKind =
+      rec.kind === 'vLine' || rec.kind === 'hLine' || rec.kind === 'igeta' ? rec.kind : 'vLine';
+    let id =
+      typeof rec.id === 'string' && rec.id.trim()
+        ? rec.id.trim()
+        : `guide-${Math.random().toString(36).slice(2, 8)}`;
+    while (seenIds.has(id)) {
+      id = `guide-${Math.random().toString(36).slice(2, 8)}`;
+    }
+    seenIds.add(id);
+    const defaultDim = kind === 'igeta' ? 40 : 68;
+    const width = clampNum(rec.width, 2, 68, defaultDim);
+    const depth = clampNum(rec.depth, 2, 68, defaultDim);
+    const armExtend = clampNum(rec.armExtend, 0, 30, kind === 'igeta' ? 14 : 0);
+    const x = clampNum(rec.x, -34, 34, 0);
+    const z = clampNum(rec.z, -34, 34, 0);
+    const rotationY =
+      typeof rec.rotationY === 'number' && Number.isFinite(rec.rotationY) ? rec.rotationY : 0;
+    const color =
+      typeof rec.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(rec.color)
+        ? rec.color.toLowerCase()
+        : DEFAULT_GUIDE_COLOR;
+    const visible = typeof rec.visible === 'boolean' ? rec.visible : true;
+    out.push({ id, kind, x, z, width, depth, armExtend, rotationY, color, visible });
+  }
+  return out;
+}
+
+function loadInitialGuideLines(): GuideLineItem[] {
+  try {
+    const raw = safeLocalStorageGet(GUIDE_STORAGE_KEY);
+    if (raw) {
+      return sanitizeGuideLines(JSON.parse(raw));
+    }
+  } catch {
+    // ignore invalid localStorage
+  }
+  return [];
+}
+
+function loadInitialBoolStorage(key: string, fallback: boolean): boolean {
+  try {
+    const raw = safeLocalStorageGet(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // ignore storage access issues
+  }
+  return fallback;
 }
 
 function sanitizeGardenObjectArray(rawObjects: unknown[]): GardenObject[] {
@@ -4471,9 +5202,9 @@ function sanitizeGardenObjectArray(rawObjects: unknown[]): GardenObject[] {
         id: objId,
         type: item.type as ObjType,
         position: [
-          clampNum(rawPos[0], -25, 25, 0),
+          clampNum(rawPos[0], -38, 38, 0),
           clampNum(rawPos[1], -2.0, 12.0, 0),
-          clampNum(rawPos[2], -25, 25, 0),
+          clampNum(rawPos[2], -38, 38, 0),
         ] as [number, number, number],
         rotation: isNumTuple3(item.rotation) ? item.rotation : [0, 0, 0],
         scale: scaleVal,
@@ -4529,10 +5260,14 @@ function parsePresetPayload(raw: unknown): GardenPresetPayload | null {
       ? objRec.cameraStartupMode
       : undefined;
 
+  const guideLines =
+    objRec && Array.isArray(objRec.guideLines) ? sanitizeGuideLines(objRec.guideLines) : undefined;
+
   return {
     objects,
     groundConfig,
     groundTiles,
+    ...(guideLines && guideLines.length > 0 ? { guideLines } : {}),
     backdropTone,
     timeOfDay,
     wallColor,
@@ -4558,6 +5293,7 @@ function sanitizePatternArray(raw: unknown, fallbackLang: AppLang): GardenPatter
         ? sanitizeGroundConfig(rec.groundConfig, DEFAULT_GROUND_CONFIG)
         : { ...DEFAULT_GROUND_CONFIG };
     const groundTiles = 'groundTiles' in rec ? sanitizeGroundTiles(rec.groundTiles) : {};
+    const guideLines = Array.isArray(rec.guideLines) ? sanitizeGuideLines(rec.guideLines) : [];
     const backdropTone =
       typeof rec.backdropTone === 'number' && Number.isFinite(rec.backdropTone)
         ? Math.round(clampNum(rec.backdropTone, 0, 100, DEFAULT_BACKDROP_TONE))
@@ -4597,6 +5333,7 @@ function sanitizePatternArray(raw: unknown, fallbackLang: AppLang): GardenPatter
       objects,
       groundConfig,
       groundTiles,
+      guideLines,
       backdropTone,
       timeOfDay,
       wallColor,
@@ -4737,7 +5474,7 @@ function applyGroundBrushAt(
     for (let dz = -radius; dz <= radius; dz++) {
       const tx = gx + dx;
       const tz = gz + dz;
-      if (tx < -20 || tx > 19 || tz < -20 || tz > 19) continue;
+      if (tx < SITE_TILE_MIN || tx > SITE_TILE_MAX || tz < SITE_TILE_MIN || tz > SITE_TILE_MAX) continue;
       const key = `${tx},${tz}`;
       const existing = (nextTiles ?? prevTiles)[key];
 
@@ -4819,6 +5556,8 @@ export default function App() {
   const viewDropdownTriggerRef = useRef<HTMLButtonElement | null>(null);
   const viewDropdownMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const initialBootGuideLines = useMemo(() => loadInitialGuideLines(), []);
+
   const [patterns, setPatterns] = useState<GardenPattern[]>(() => [
     {
       id: 'pat-1',
@@ -4826,6 +5565,7 @@ export default function App() {
       objects: initialBootSnapshot.objects,
       groundConfig: initialBootSnapshot.groundConfig,
       groundTiles: initialBootSnapshot.groundTiles,
+      guideLines: initialBootGuideLines,
       backdropTone: initialBootBackdrop,
       timeOfDay: 'day',
       wallColor: '#87cefa',
@@ -4840,6 +5580,20 @@ export default function App() {
   const [renamingPatternId, setRenamingPatternId] = useState<string | null>(null);
   const [renamePatternDraft, setRenamePatternDraft] = useState<string>('');
   const [pendingDeletePatternId, setPendingDeletePatternId] = useState<string | null>(null);
+
+  const [showGrid, setShowGrid] = useState<boolean>(() => loadInitialBoolStorage(SHOW_GRID_STORAGE_KEY, true));
+  const [showGuides, setShowGuides] = useState<boolean>(() => loadInitialBoolStorage(SHOW_GUIDES_STORAGE_KEY, true));
+  const [guideLines, setGuideLines] = useState<GuideLineItem[]>(() => initialBootGuideLines);
+  const [guideWindowOpen, setGuideWindowOpen] = useState<boolean>(false);
+  const [guideWindowCollapsed, setGuideWindowCollapsed] = useState<boolean>(false);
+  const [guideWindowPos, setGuideWindowPos] = useState<{ x: number; y: number }>({ x: 312, y: 46 });
+  const [guideEditMode, setGuideEditMode] = useState<boolean>(false);
+  const [placingGuideKind, setPlacingGuideKind] = useState<GuideLineKind | null>(null);
+  const [hoverGuidePoint, setHoverGuidePoint] = useState<[number, number] | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [draggingGuideId, setDraggingGuideId] = useState<string | null>(null);
+  const [holdingGuide, setHoldingGuide] = useState<boolean>(false);
+  const [defaultGuideColor, setDefaultGuideColor] = useState<string>(DEFAULT_GUIDE_COLOR);
 
   const [sidebarPos, setSidebarPos] = useState<'right' | 'left'>('right');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('objects');
@@ -4950,6 +5704,17 @@ export default function App() {
   const idbDefaultPresetRef = useRef<GardenPresetPayload | null>(null);
   const detectHeightRef = useRef<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>(() => 0);
   const paletteDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const guideWindowDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const pendingGuideDragRef = useRef<{
+    id: string;
+    startClientX: number;
+    startClientY: number;
+    activated: boolean;
+    startGroundX: number | null;
+    startGroundZ: number | null;
+    origX: number;
+    origZ: number;
+  } | null>(null);
   const gestureSnapshotRef = useRef<SceneSnapshot | null>(null);
   const pointerDownScreenRef = useRef<{ x: number; y: number } | null>(null);
   const isPaintingGroundRef = useRef<boolean>(false);
@@ -4982,19 +5747,45 @@ export default function App() {
     [paletteWindowPos]
   );
 
+  const startGuideWindowDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      guideWindowDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: guideWindowPos.x,
+        origY: guideWindowPos.y,
+      };
+    },
+    [guideWindowPos]
+  );
+
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = paletteDragRef.current;
-      if (!drag) return;
-      const vp = viewportRef.current;
-      const maxX = vp ? Math.max(12, vp.clientWidth - 300) : 1000;
-      const maxY = vp ? Math.max(12, vp.clientHeight - 60) : 700;
-      const nx = Math.max(8, Math.min(maxX, drag.origX + (e.clientX - drag.startX)));
-      const ny = Math.max(8, Math.min(maxY, drag.origY + (e.clientY - drag.startY)));
-      setPaletteWindowPos({ x: nx, y: ny });
+      if (drag) {
+        const vp = viewportRef.current;
+        const maxX = vp ? Math.max(12, vp.clientWidth - 300) : 1000;
+        const maxY = vp ? Math.max(12, vp.clientHeight - 60) : 700;
+        const nx = Math.max(8, Math.min(maxX, drag.origX + (e.clientX - drag.startX)));
+        const ny = Math.max(8, Math.min(maxY, drag.origY + (e.clientY - drag.startY)));
+        setPaletteWindowPos({ x: nx, y: ny });
+      }
+      const gDrag = guideWindowDragRef.current;
+      if (gDrag) {
+        const vp = viewportRef.current;
+        const maxX = vp ? Math.max(12, vp.clientWidth - 320) : 1000;
+        const maxY = vp ? Math.max(12, vp.clientHeight - 60) : 700;
+        const nx = Math.max(8, Math.min(maxX, gDrag.origX + (e.clientX - gDrag.startX)));
+        const ny = Math.max(8, Math.min(maxY, gDrag.origY + (e.clientY - gDrag.startY)));
+        setGuideWindowPos({ x: nx, y: ny });
+      }
     };
     const onUp = () => {
       paletteDragRef.current = null;
+      guideWindowDragRef.current = null;
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -5003,6 +5794,27 @@ export default function App() {
       window.removeEventListener('pointerup', onUp);
     };
   }, []);
+
+  const guideEditActive =
+    studioMode === 'edit' && guideEditMode && !placingType && !groundPaintMode && !boxSelectMode;
+  const selectedGuide = useMemo(
+    () => guideLines.find((g) => g.id === selectedGuideId) ?? null,
+    [guideLines, selectedGuideId]
+  );
+
+  useEffect(() => {
+    safeLocalStorageSet(SHOW_GRID_STORAGE_KEY, String(showGrid));
+  }, [showGrid]);
+
+  useEffect(() => {
+    safeLocalStorageSet(SHOW_GUIDES_STORAGE_KEY, String(showGuides));
+  }, [showGuides]);
+
+  useEffect(() => {
+    if (selectedGuideId && !guideLines.some((g) => g.id === selectedGuideId)) {
+      setSelectedGuideId(guideLines[0]?.id ?? null);
+    }
+  }, [guideLines, selectedGuideId]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedObjects = useMemo(
@@ -5417,7 +6229,7 @@ export default function App() {
     groundMaterial.needsUpdate = true;
   }, [groundMaterial, groundConfig.color, groundConfig.brightness]);
 
-  // アクティブパターンの現在スナップショット構築（配置・地面・環境・個別視点・ライブカメラ一式）
+  // アクティブパターンの現在スナップショット構築（配置・地面・ガイド線・環境・個別視点・ライブカメラ一式）
   const buildLivePatternSnapshot = useCallback(
     (base?: GardenPattern): GardenPattern => {
       const curPose =
@@ -5428,6 +6240,7 @@ export default function App() {
         objects: cloneGardenObjects(objects),
         groundConfig: { ...groundConfig },
         groundTiles: cloneGroundTilesMap(groundTiles),
+        guideLines: cloneGuideLines(guideLines),
         backdropTone,
         timeOfDay,
         wallColor,
@@ -5443,6 +6256,7 @@ export default function App() {
       objects,
       groundConfig,
       groundTiles,
+      guideLines,
       backdropTone,
       timeOfDay,
       wallColor,
@@ -5507,6 +6321,7 @@ export default function App() {
                 future: [],
               },
             });
+            setGuideLines(cloneGuideLines(target.guideLines ?? []));
             setBackdropTone(target.backdropTone);
             setTimeOfDay(target.timeOfDay);
             setWallColor(target.wallColor);
@@ -5567,6 +6382,7 @@ export default function App() {
     const timer = setTimeout(() => {
       safeLocalStorageSet(STORAGE_KEY, JSON.stringify(objects));
       safeLocalStorageSet(GROUND_STORAGE_KEY, JSON.stringify({ groundConfig, groundTiles, backdropTone }));
+      safeLocalStorageSet(GUIDE_STORAGE_KEY, JSON.stringify(guideLines));
 
       if (hasHydratedPatternsRef.current) {
         const nextPatterns = patterns.map((p) =>
@@ -5580,6 +6396,7 @@ export default function App() {
     objects,
     groundConfig,
     groundTiles,
+    guideLines,
     backdropTone,
     timeOfDay,
     wallColor,
@@ -5932,6 +6749,7 @@ export default function App() {
         future: [],
       };
       dispatchHistory({ type: 'REPLACE_HISTORY', history: nextHistory });
+      setGuideLines(cloneGuideLines(target.guideLines ?? []));
       setBackdropTone(target.backdropTone);
       setTimeOfDay(target.timeOfDay);
       setWallColor(target.wallColor);
@@ -5972,6 +6790,12 @@ export default function App() {
       setBoxSelectMode(false);
       setMarqueeBox(null);
       marqueeRef.current = null;
+      setPlacingGuideKind(null);
+      setHoverGuidePoint(null);
+      setDraggingGuideId(null);
+      setHoldingGuide(false);
+      pendingGuideDragRef.current = null;
+      setSelectedGuideId(target.guideLines?.[0]?.id ?? null);
       setPickingRouteActorId(null);
       setShowcaseActorId(null);
       setRenamingBookmarkId(null);
@@ -6043,6 +6867,7 @@ export default function App() {
       objects: cloneGardenObjects(currentSaved.objects),
       groundConfig: { ...currentSaved.groundConfig },
       groundTiles: cloneGroundTilesMap(currentSaved.groundTiles),
+      guideLines: cloneGuideLines(currentSaved.guideLines ?? []),
       backdropTone: currentSaved.backdropTone,
       timeOfDay: currentSaved.timeOfDay,
       wallColor: currentSaved.wallColor,
@@ -6141,16 +6966,157 @@ export default function App() {
     [patterns, activePatternId, buildLivePatternSnapshot, applyPatternStateToEditor]
   );
 
+  // ガイドライン追加・編集・ドラッグ制御
+  const addGuideAt = useCallback(
+    (kind: GuideLineKind, x: number, z: number) => {
+      const clampedX = Math.max(-34, Math.min(34, x));
+      const clampedZ = Math.max(-34, Math.min(34, z));
+      const snappedX = snapToGrid ? Math.round(clampedX * 2) / 2 : Math.round(clampedX * 100) / 100;
+      const snappedZ = snapToGrid ? Math.round(clampedZ * 2) / 2 : Math.round(clampedZ * 100) / 100;
+      const nextGuide: GuideLineItem = {
+        id: `guide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        kind,
+        x: snappedX,
+        z: snappedZ,
+        width: kind === 'igeta' ? 40 : 68,
+        depth: kind === 'igeta' ? 40 : 68,
+        armExtend: kind === 'igeta' ? 14 : 0,
+        rotationY: 0,
+        color: defaultGuideColor,
+        visible: true,
+      };
+      setGuideLines((prev) => [...prev, nextGuide]);
+      setSelectedGuideId(nextGuide.id);
+      setShowGuides(true);
+      setGuideEditMode(true);
+    },
+    [snapToGrid, defaultGuideColor]
+  );
+
+  const addGuideAtCenter = useCallback(
+    (kind: GuideLineKind) => {
+      let x = 0;
+      let z = 0;
+      if (kind === 'vLine') {
+        for (let step = 0; step < 16; step++) {
+          const offset = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 2;
+          if (!guideLines.some((g) => g.kind === 'vLine' && Math.abs(g.x - offset) < 0.25)) {
+            x = offset;
+            break;
+          }
+        }
+      } else if (kind === 'hLine') {
+        for (let step = 0; step < 16; step++) {
+          const offset = step === 0 ? 0 : (step % 2 === 1 ? 1 : -1) * Math.ceil(step / 2) * 2;
+          if (!guideLines.some((g) => g.kind === 'hLine' && Math.abs(g.z - offset) < 0.25)) {
+            z = offset;
+            break;
+          }
+        }
+      }
+      setPlacingGuideKind(null);
+      setHoverGuidePoint(null);
+      setPlacingType(null);
+      setHoverPoint(null);
+      setGroundPaintMode(false);
+      setHoverCell(null);
+      setBoxSelectMode(false);
+      addGuideAt(kind, x, z);
+    },
+    [guideLines, addGuideAt]
+  );
+
+  const updateGuide = useCallback((id: string, patch: Partial<GuideLineItem>) => {
+    setGuideLines((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  }, []);
+
+  const scaleIgetaGuide = useCallback((id: string, factor: number) => {
+    setGuideLines((prev) =>
+      prev.map((g) => {
+        if (g.id !== id || g.kind !== 'igeta') return g;
+        const nextW = Math.round(clampNum(g.width * factor, 4, 64, 40) * 10) / 10;
+        const nextD = Math.round(clampNum(g.depth * factor, 4, 64, 40) * 10) / 10;
+        const nextArm = Math.round(clampNum(g.armExtend * factor, 0, 30, 14) * 10) / 10;
+        return { ...g, width: nextW, depth: nextD, armExtend: nextArm };
+      })
+    );
+  }, []);
+
+  const setIgetaSizePreset = useCallback((id: string, squareSize: number, armExtend: number) => {
+    setGuideLines((prev) =>
+      prev.map((g) =>
+        g.id === id && g.kind === 'igeta'
+          ? { ...g, width: squareSize, depth: squareSize, armExtend }
+          : g
+      )
+    );
+  }, []);
+
+  const duplicateGuide = useCallback((guide: GuideLineItem) => {
+    const offset = guide.kind === 'vLine' ? 2 : guide.kind === 'hLine' ? 0 : 2;
+    const offsetZ = guide.kind === 'hLine' ? 2 : guide.kind === 'vLine' ? 0 : 2;
+    const copy: GuideLineItem = {
+      ...guide,
+      id: `guide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      x: clampNum(guide.x + offset, -34, 34, 0),
+      z: clampNum(guide.z + offsetZ, -34, 34, 0),
+      visible: true,
+    };
+    setGuideLines((prev) => [...prev, copy]);
+    setSelectedGuideId(copy.id);
+    setShowGuides(true);
+    setGuideEditMode(true);
+  }, []);
+
+  const deleteGuide = useCallback((id: string) => {
+    setGuideLines((prev) => prev.filter((g) => g.id !== id));
+    setSelectedGuideId((cur) => (cur === id ? null : cur));
+    setDraggingGuideId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const clearAllGuides = useCallback(() => {
+    if (guideLines.length === 0) return;
+    setGuideLines([]);
+    setSelectedGuideId(null);
+    setDraggingGuideId(null);
+    setHoldingGuide(false);
+    pendingGuideDragRef.current = null;
+    setDataMessage({ type: 'success', text: UI_TEXT[langRef.current].msg.guidesCleared });
+  }, [guideLines.length]);
+
+  const startGuideClickPlace = useCallback((kind: GuideLineKind) => {
+    setPlacingType(null);
+    setHoverPoint(null);
+    setGroundPaintMode(false);
+    setHoverCell(null);
+    setBoxSelectMode(false);
+    setShowGuides(true);
+    setGuideEditMode(true);
+    setPlacingGuideKind((prev) => {
+      const next = prev === kind ? null : kind;
+      if (!next) setHoverGuidePoint(null);
+      return next;
+    });
+  }, []);
+
+  const finishGuideDragGesture = useCallback(() => {
+    if (pendingGuideDragRef.current) {
+      pendingGuideDragRef.current = null;
+    }
+    setHoldingGuide(false);
+    setDraggingGuideId(null);
+  }, []);
+
   // カーソル表示制御
   useEffect(() => {
-    if (draggingId) {
+    if (draggingId || draggingGuideId) {
       document.body.style.cursor = 'grabbing';
-    } else if (placingType || groundPaintMode || boxSelectMode) {
+    } else if (placingType || placingGuideKind || groundPaintMode || boxSelectMode) {
       document.body.style.cursor = 'crosshair';
     } else {
       document.body.style.cursor = 'auto';
     }
-  }, [draggingId, placingType, groundPaintMode, boxSelectMode]);
+  }, [draggingId, draggingGuideId, placingType, placingGuideKind, groundPaintMode, boxSelectMode]);
 
   // ドラッグ・ブラシストローク終了時の履歴コミット（通常時は左クリック完了で自動解除）
   const finishDragGesture = useCallback(
@@ -6190,13 +7156,16 @@ export default function App() {
 
   useEffect(() => {
     const onWindowPointerUp = (e: PointerEvent) => {
+      if (pendingGuideDragRef.current || draggingGuideId || holdingGuide) {
+        finishGuideDragGesture();
+      }
       if (pendingDragRef.current || draggingId || isPaintingGroundRef.current || gestureSnapshotRef.current) {
         finishDragGesture(e.shiftKey);
       }
     };
     window.addEventListener('pointerup', onWindowPointerUp);
     return () => window.removeEventListener('pointerup', onWindowPointerUp);
-  }, [draggingId, finishDragGesture]);
+  }, [draggingId, draggingGuideId, holdingGuide, finishDragGesture, finishGuideDragGesture]);
 
   // 範囲選択（マーキー矩形ドラッグ）のウィンドウ追跡
   const completeMarqueeBox = useCallback(
@@ -6352,6 +7321,7 @@ export default function App() {
       objects: [],
       groundConfig: { ...DEFAULT_GROUND_CONFIG },
       groundTiles: {},
+      guideLines: [],
       backdropTone: DEFAULT_BACKDROP_TONE,
       timeOfDay: 'day',
       wallColor: '#87cefa',
@@ -6375,6 +7345,13 @@ export default function App() {
     dispatchHistory({ type: 'REPLACE_HISTORY', history: freshHistory });
     setPatterns([freshPattern]);
     setActivePatternId(freshPattern.id);
+    setGuideLines([]);
+    setSelectedGuideId(null);
+    setPlacingGuideKind(null);
+    setHoverGuidePoint(null);
+    setDraggingGuideId(null);
+    setHoldingGuide(false);
+    pendingGuideDragRef.current = null;
     setRenamingPatternId(null);
     setPendingDeletePatternId(null);
     setStudioMode('edit');
@@ -6419,6 +7396,7 @@ export default function App() {
         objects,
         groundConfig,
         groundTiles,
+        ...(guideLines.length > 0 ? { guideLines } : {}),
         backdropTone,
         timeOfDay,
         wallColor,
@@ -6443,6 +7421,7 @@ export default function App() {
     objects,
     groundConfig,
     groundTiles,
+    guideLines,
     backdropTone,
     timeOfDay,
     wallColor,
@@ -6468,6 +7447,8 @@ export default function App() {
         groundTiles: preset.groundTiles,
       },
     });
+    setGuideLines(cloneGuideLines(preset.guideLines ?? []));
+    setSelectedGuideId(preset.guideLines?.[0]?.id ?? null);
     setSelectedIds([]);
     setDraggingId(null);
     setHoldingObject(false);
@@ -6479,6 +7460,11 @@ export default function App() {
     setBoxSelectMode(false);
     setMarqueeBox(null);
     marqueeRef.current = null;
+    setPlacingGuideKind(null);
+    setHoverGuidePoint(null);
+    setDraggingGuideId(null);
+    setHoldingGuide(false);
+    pendingGuideDragRef.current = null;
     setPickingRouteActorId(null);
     setShowcaseActorId(null);
     if (typeof preset.backdropTone === 'number') setBackdropTone(preset.backdropTone);
@@ -6683,8 +7669,8 @@ export default function App() {
 
   const addActorWaypoint = useCallback(
     (actorId: string, wx: number, wz: number) => {
-      const cx = Math.round(Math.max(-19, Math.min(19, wx)) * 10) / 10;
-      const cz = Math.round(Math.max(-19, Math.min(19, wz)) * 10) / 10;
+      const cx = Math.round(Math.max(-SITE_OBSTACLE_BOUND, Math.min(SITE_OBSTACLE_BOUND, wx)) * 10) / 10;
+      const cz = Math.round(Math.max(-SITE_OBSTACLE_BOUND, Math.min(SITE_OBSTACLE_BOUND, wz)) * 10) / 10;
       updateActorMotion(actorId, (prev, actor) => {
         const baseWps: [number, number][] =
           prev.waypoints.length === 0
@@ -6806,8 +7792,8 @@ export default function App() {
   // 指定座標へオブジェクトを配置
   const placeObjectAt = useCallback(
     (type: ObjType, x: number, z: number) => {
-      const clampedX = Math.max(-19.5, Math.min(19.5, x));
-      const clampedZ = Math.max(-19.5, Math.min(19.5, z));
+      const clampedX = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, x));
+      const clampedZ = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, z));
       const snappedX = snapToGrid ? Math.round(clampedX * 2) / 2 : clampedX;
       const snappedZ = snapToGrid ? Math.round(clampedZ * 2) / 2 : clampedZ;
       const baseScale = type === 'hill' ? 1.5 : type === 'river' ? 1.2 : 1.0;
@@ -6950,11 +7936,17 @@ export default function App() {
         if (selectedIds.length > 0 && !groundPaintMode) {
           e.preventDefault();
           deleteSelectedObjects();
+        } else if (guideEditActive && selectedGuideId && !groundPaintMode) {
+          e.preventDefault();
+          deleteGuide(selectedGuideId);
         }
         return;
       }
       if (e.key === 'Escape') {
-        if (groundPaintMode) {
+        if (placingGuideKind) {
+          setPlacingGuideKind(null);
+          setHoverGuidePoint(null);
+        } else if (groundPaintMode) {
           setGroundPaintMode(false);
           setHoverCell(null);
         } else if (boxSelectMode) {
@@ -6964,6 +7956,8 @@ export default function App() {
         } else if (placingType) {
           setPlacingType(null);
           setHoverPoint(null);
+        } else if (guideEditMode) {
+          setGuideEditMode(false);
         } else if (selectedIds.length > 0) {
           setSelectedIds([]);
         }
@@ -6980,8 +7974,13 @@ export default function App() {
     handleUndo,
     handleRedo,
     deleteSelectedObjects,
+    deleteGuide,
     selectedIds.length,
     placingType,
+    placingGuideKind,
+    guideEditActive,
+    guideEditMode,
+    selectedGuideId,
     groundPaintMode,
     boxSelectMode,
     studioMode,
@@ -6999,6 +7998,9 @@ export default function App() {
     setGroundPaintMode(false);
     setHoverCell(null);
     setBoxSelectMode(false);
+    setPlacingGuideKind(null);
+    setHoverGuidePoint(null);
+    setGuideEditMode(false);
     setPlacingType((prev) => {
       const next = prev === type ? null : type;
       if (!next) setHoverPoint(null);
@@ -7010,6 +8012,9 @@ export default function App() {
     setPlacingType(null);
     setHoverPoint(null);
     setBoxSelectMode(false);
+    setPlacingGuideKind(null);
+    setHoverGuidePoint(null);
+    setGuideEditMode(false);
     setGroundPaintMode((prev) => {
       const next = !prev;
       if (next) {
@@ -7026,6 +8031,9 @@ export default function App() {
     setHoverPoint(null);
     setGroundPaintMode(false);
     setHoverCell(null);
+    setPlacingGuideKind(null);
+    setHoverGuidePoint(null);
+    setGuideEditMode(false);
     setBoxSelectMode((prev) => !prev);
   };
 
@@ -7110,6 +8118,7 @@ export default function App() {
         objects,
         groundConfig,
         groundTiles,
+        ...(guideLines.length > 0 ? { guideLines } : {}),
         backdropTone,
         timeOfDay,
         wallColor,
@@ -7336,9 +8345,9 @@ export default function App() {
               id: objId,
               type: item.type as ObjType,
               position: [
-                clampNum(rawPos[0], -25, 25, 0),
+                clampNum(rawPos[0], -38, 38, 0),
                 clampNum(rawPos[1], -2.0, 12.0, 0),
-                clampNum(rawPos[2], -25, 25, 0),
+                clampNum(rawPos[2], -38, 38, 0),
               ] as [number, number, number],
               rotation: isNumTuple3(item.rotation) ? item.rotation : [0, 0, 0],
               scale: scaleVal,
@@ -7377,6 +8386,14 @@ export default function App() {
         pendingDragRef.current = null;
 
         if (!Array.isArray(raw) && raw && typeof raw === 'object') {
+          if (Array.isArray(raw.guideLines)) {
+            const importedGuides = sanitizeGuideLines(raw.guideLines);
+            setGuideLines(importedGuides);
+            setSelectedGuideId(importedGuides[0]?.id ?? null);
+          } else {
+            setGuideLines([]);
+            setSelectedGuideId(null);
+          }
           if (raw.timeOfDay === 'day' || raw.timeOfDay === 'evening' || raw.timeOfDay === 'night') {
             setTimeOfDay(raw.timeOfDay);
           }
@@ -7891,8 +8908,17 @@ export default function App() {
                   setGroundPaintMode(false);
                   setHoverCell(null);
                   setBoxSelectMode(false);
+                  setPlacingGuideKind(null);
+                  setHoverGuidePoint(null);
+                  setGuideEditMode(false);
                 }}
-                className={moduleBtn(placingType === null && !groundPaintMode && !boxSelectMode)}
+                className={moduleBtn(
+                  placingType === null &&
+                    !groundPaintMode &&
+                    !boxSelectMode &&
+                    !guideEditMode &&
+                    !placingGuideKind
+                )}
                 title={t.toolbar.selectMoveTitle}
               >
                 <MousePointer2 size={12} /> {t.toolbar.selectMove}
@@ -8004,7 +9030,7 @@ export default function App() {
 
             <div className="w-px h-5 bg-[#282b33]" />
 
-            {/* 配置パレット別窓トグル＆選択中スタンプ表示 */}
+            {/* 配置パレット別窓・グリッド・ガイド線トグル＆選択中スタンプ表示 */}
             <div className="flex items-center gap-1.5">
               <button
                 onClick={() => {
@@ -8016,6 +9042,50 @@ export default function App() {
               >
                 <AppWindow size={12} /> {t.toolbar.paletteBtn}
               </button>
+              <button
+                onClick={() => setShowGrid((s) => !s)}
+                className={moduleBtn(showGrid)}
+                title={t.toolbar.gridToggleTitle}
+              >
+                <Grid3x3 size={12} /> {t.toolbar.gridToggle}
+              </button>
+              <button
+                onClick={() => setShowGuides((s) => !s)}
+                className={moduleBtn(showGuides && guideLines.length > 0)}
+                title={t.toolbar.guidesToggleTitle}
+              >
+                {showGuides ? <Eye size={12} /> : <EyeOff size={12} />} {t.toolbar.guidesToggle}
+                {guideLines.length > 0 && (
+                  <span className="text-[10px] font-mono tabular-nums text-[#8e95a2]">
+                    ({guideLines.length})
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => {
+                  setGuideWindowOpen((open) => {
+                    const next = !open;
+                    if (next) {
+                      setGuideWindowCollapsed(false);
+                      setPlacingType(null);
+                      setHoverPoint(null);
+                      setGroundPaintMode(false);
+                      setHoverCell(null);
+                      setBoxSelectMode(false);
+                      setGuideEditMode(true);
+                    } else {
+                      setPlacingGuideKind(null);
+                      setHoverGuidePoint(null);
+                      setGuideEditMode(false);
+                    }
+                    return next;
+                  });
+                }}
+                className={moduleBtn(guideWindowOpen || guideEditActive)}
+                title={t.toolbar.guideWinBtnTitle}
+              >
+                <GuideIgetaIcon /> {t.toolbar.guideWinBtn}
+              </button>
               {placingType && (
                 <div className="flex items-center gap-1.5 h-7 px-2 bg-[#1e1a14] border border-[#5c4520] rounded-[2px] text-[11px]">
                   <span className="text-[#f59e0b] font-semibold">{t.toolbar.placingBadge(itemNames[placingType])}</span>
@@ -8026,6 +9096,29 @@ export default function App() {
                     }}
                     className="text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
                     title={t.toolbar.cancelPlaceTitle}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )}
+              {placingGuideKind && (
+                <div className="flex items-center gap-1.5 h-7 px-2 bg-[#132018] border border-[#2f6845] rounded-[2px] text-[11px]">
+                  <span className="text-[#4ade80] font-semibold">
+                    {t.toolbar.placingGuideBadge(
+                      placingGuideKind === 'vLine'
+                        ? t.guides.kindVLine
+                        : placingGuideKind === 'hLine'
+                          ? t.guides.kindHLine
+                          : t.guides.kindIgeta
+                    )}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setPlacingGuideKind(null);
+                      setHoverGuidePoint(null);
+                    }}
+                    className="text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
+                    title={t.toolbar.cancelGuidePlaceTitle}
                   >
                     <X size={12} />
                   </button>
@@ -8215,10 +9308,12 @@ export default function App() {
               }
               return;
             }
-            if (placingType || groundPaintMode || boxSelectMode) {
+            if (placingType || placingGuideKind || groundPaintMode || boxSelectMode) {
               e.preventDefault();
               setPlacingType(null);
               setHoverPoint(null);
+              setPlacingGuideKind(null);
+              setHoverGuidePoint(null);
               setGroundPaintMode(false);
               setHoverCell(null);
               setBoxSelectMode(false);
@@ -8235,7 +9330,14 @@ export default function App() {
               toneMappingExposure: 1.05,
             }}
             onPointerMissed={(e) => {
-              if (studioMode === 'edit' && !placingType && !groundPaintMode && !boxSelectMode && !e.shiftKey) {
+              if (
+                studioMode === 'edit' &&
+                !placingType &&
+                !placingGuideKind &&
+                !groundPaintMode &&
+                !boxSelectMode &&
+                !e.shiftKey
+              ) {
                 setSelectedIds([]);
               }
             }}
@@ -8257,8 +9359,8 @@ export default function App() {
               canAutoSaveCamera={canAutoSaveCamera}
               onScheduleAutoSave={scheduleLastCameraSave}
               onCommitAutoSave={commitLastCameraNow}
-              draggingId={draggingId}
-              holdingObject={holdingObject}
+              draggingId={draggingId ?? draggingGuideId}
+              holdingObject={holdingObject || holdingGuide}
               groundPaintActive={groundPaintMode}
               boxSelectMode={boxSelectMode}
               studioMode={studioMode}
@@ -8333,7 +9435,7 @@ export default function App() {
                   e.stopPropagation();
                   const gx = Math.floor(e.point.x);
                   const gz = Math.floor(e.point.z);
-                  if (gx >= -20 && gx <= 19 && gz >= -20 && gz <= 19) {
+                  if (gx >= SITE_TILE_MIN && gx <= SITE_TILE_MAX && gz >= SITE_TILE_MIN && gz <= SITE_TILE_MAX) {
                     gestureSnapshotRef.current = present;
                     isPaintingGroundRef.current = true;
                     setHoverCell([gx, gz]);
@@ -8345,6 +9447,33 @@ export default function App() {
                 }
               }}
               onPointerMove={(e) => {
+                const pendingGuide = pendingGuideDragRef.current;
+                if (pendingGuide && !boxSelectMode) {
+                  e.stopPropagation();
+                  if (pendingGuide.startGroundX === null || pendingGuide.startGroundZ === null) {
+                    pendingGuide.startGroundX = e.point.x;
+                    pendingGuide.startGroundZ = e.point.z;
+                  }
+                  if (!pendingGuide.activated) {
+                    const dist = Math.hypot(
+                      e.clientX - pendingGuide.startClientX,
+                      e.clientY - pendingGuide.startClientY
+                    );
+                    if (dist < 4) return;
+                    pendingGuide.activated = true;
+                    setDraggingGuideId(pendingGuide.id);
+                  }
+                  const rawDx = e.point.x - pendingGuide.startGroundX;
+                  const rawDz = e.point.z - pendingGuide.startGroundZ;
+                  const rawX = pendingGuide.origX + rawDx;
+                  const rawZ = pendingGuide.origZ + rawDz;
+                  const nx = Math.max(-34, Math.min(34, snapToGrid ? Math.round(rawX * 2) / 2 : Math.round(rawX * 100) / 100));
+                  const nz = Math.max(-34, Math.min(34, snapToGrid ? Math.round(rawZ * 2) / 2 : Math.round(rawZ * 100) / 100));
+                  setGuideLines((prev) =>
+                    prev.map((g) => (g.id === pendingGuide.id ? { ...g, x: nx, z: nz } : g))
+                  );
+                  return;
+                }
                 const pending = pendingDragRef.current;
                 if (pending && !boxSelectMode) {
                   e.stopPropagation();
@@ -8438,7 +9567,7 @@ export default function App() {
                 } else if (groundPaintMode) {
                   const gx = Math.floor(e.point.x);
                   const gz = Math.floor(e.point.z);
-                  if (gx >= -20 && gx <= 19 && gz >= -20 && gz <= 19) {
+                  if (gx >= SITE_TILE_MIN && gx <= SITE_TILE_MAX && gz >= SITE_TILE_MIN && gz <= SITE_TILE_MAX) {
                     setHoverCell([gx, gz]);
                     if (isPaintingGroundRef.current) {
                       e.stopPropagation();
@@ -8450,11 +9579,17 @@ export default function App() {
                   } else {
                     setHoverCell(null);
                   }
+                } else if (placingGuideKind) {
+                  const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
+                  const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
+                  const hx = Math.max(-34, Math.min(34, nx));
+                  const hz = Math.max(-34, Math.min(34, nz));
+                  setHoverGuidePoint([hx, hz]);
                 } else if (placingType) {
                   const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
                   const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
-                  const hx = Math.max(-19.5, Math.min(19.5, nx));
-                  const hz = Math.max(-19.5, Math.min(19.5, nz));
+                  const hx = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nx));
+                  const hz = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nz));
                   const hy =
                     autoHeightSnap && AUTO_CLIMB_TYPES.has(placingType)
                       ? detectHeightRef.current(hx, hz, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(placingType))
@@ -8475,6 +9610,11 @@ export default function App() {
                   pointerDownScreenRef.current = null;
                   return;
                 }
+                if (pendingGuideDragRef.current || draggingGuideId) {
+                  finishGuideDragGesture();
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
                 if (isPaintingGroundRef.current) {
                   finishDragGesture(e.shiftKey);
                   pointerDownScreenRef.current = null;
@@ -8485,7 +9625,18 @@ export default function App() {
                   pointerDownScreenRef.current = null;
                   return;
                 }
-                if (placingType && e.button === 0 && pointerDownScreenRef.current) {
+                if (placingGuideKind && e.button === 0 && pointerDownScreenRef.current) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    e.stopPropagation();
+                    addGuideAt(placingGuideKind, e.point.x, e.point.z);
+                    if (!continuousMode && !e.shiftKey) {
+                      setPlacingGuideKind(null);
+                      setHoverGuidePoint(null);
+                    }
+                  }
+                } else if (placingType && e.button === 0 && pointerDownScreenRef.current) {
                   const dx = e.clientX - pointerDownScreenRef.current.x;
                   const dy = e.clientY - pointerDownScreenRef.current.y;
                   if (Math.hypot(dx, dy) < 6) {
@@ -8498,6 +9649,7 @@ export default function App() {
                   }
                 } else if (
                   !placingType &&
+                  !placingGuideKind &&
                   !groundPaintMode &&
                   !boxSelectMode &&
                   e.button === 0 &&
@@ -8515,9 +9667,39 @@ export default function App() {
               }}
               onPointerOut={() => {
                 if (!draggingId) setHoverPoint(null);
+                if (!draggingGuideId) setHoverGuidePoint(null);
                 if (!isPaintingGroundRef.current) setHoverCell(null);
               }}
               onWheel={(e) => {
+                if (draggingGuideId) {
+                  e.stopPropagation();
+                  const nativeDeltaY =
+                    (e as any).deltaY ??
+                    (e as any).nativeEvent?.deltaY ??
+                    Math.sign((e as any).wheelDeltaY || 0) * -100 ??
+                    0;
+                  const step = Math.sign(nativeDeltaY) * -1;
+                  if (!step || isNaN(step)) return;
+                  setGuideLines((prev) =>
+                    prev.map((g) => {
+                      if (g.id !== draggingGuideId) return g;
+                      if (g.kind === 'vLine') {
+                        return { ...g, depth: clampNum(g.depth + step * 2, 4, 68, 68) };
+                      }
+                      if (g.kind === 'hLine') {
+                        return { ...g, width: clampNum(g.width + step * 2, 4, 68, 68) };
+                      }
+                      const factor = step > 0 ? 1.06 : 1 / 1.06;
+                      return {
+                        ...g,
+                        width: Math.round(clampNum(g.width * factor, 4, 64, 40) * 10) / 10,
+                        depth: Math.round(clampNum(g.depth * factor, 4, 64, 40) * 10) / 10,
+                        armExtend: Math.round(clampNum(g.armExtend * factor, 0, 30, 14) * 10) / 10,
+                      };
+                    })
+                  );
+                  return;
+                }
                 if (draggingId) {
                   e.stopPropagation();
                   const nativeDeltaY =
@@ -8548,8 +9730,8 @@ export default function App() {
             </mesh>
 
             {showWall && (
-              <mesh position={[0, 14.5, 0]} receiveShadow rotation={[0, Math.PI / 4, 0]}>
-                <cylinderGeometry args={[28.285, 28.285, 31, 4, 1, true]} />
+              <mesh position={[0, 16, 0]} receiveShadow rotation={[0, Math.PI / 4, 0]}>
+                <cylinderGeometry args={[48.083, 48.083, 34, 4, 1, true]} />
                 <meshStandardMaterial color={wallColor} side={THREE.BackSide} roughness={1.0} />
               </mesh>
             )}
@@ -8562,26 +9744,65 @@ export default function App() {
 
             {/* 庭園盤面の台座エッジ */}
             <mesh position={[0, -0.085, 0]} receiveShadow>
-              <boxGeometry args={[42.16, 0.14, 42.16]} />
+              <boxGeometry args={[70.2, 0.14, 70.2]} />
               <meshStandardMaterial color="#23252a" roughness={0.92} metalness={0.05} />
             </mesh>
 
             <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} material={groundMaterial}>
-              <planeGeometry args={[42, 42]} />
+              <planeGeometry args={[SITE_PLANE_SIZE, SITE_PLANE_SIZE]} />
             </mesh>
 
             {/* 部分ペイント済み1mタイル */}
             <PartialGroundTiles groundTiles={groundTiles} />
 
-            <gridHelper
-              args={[40, 40, viewMode === 'top' ? '#242920' : '#2d3328', viewMode === 'top' ? '#363d30' : '#404839']}
-              position={[0, 0.01, 0]}
-              onUpdate={(self) => {
-                const mat = self.material as THREE.LineBasicMaterial;
-                mat.transparent = true;
-                mat.opacity = groundPaintMode ? 0.48 : 0.28;
-              }}
-            />
+            {showGrid && (
+              <gridHelper
+                args={[SITE_GRID_SIZE, SITE_GRID_SIZE, viewMode === 'top' ? '#242920' : '#2d3328', viewMode === 'top' ? '#363d30' : '#404839']}
+                position={[0, 0.01, 0]}
+                onUpdate={(self) => {
+                  const mat = self.material as THREE.LineBasicMaterial;
+                  mat.transparent = true;
+                  mat.opacity = groundPaintMode ? 0.48 : 0.28;
+                }}
+              />
+            )}
+
+            {/* ユーザー追加・移動可能な配置サポート用ガイドライン（設計モード時のみ） */}
+            {studioMode === 'edit' && (
+              <GuideLinesOverlay3D
+                guideLines={guideLines}
+                showGuides={showGuides}
+                selectedGuideId={selectedGuideId}
+                draggingGuideId={draggingGuideId}
+                interactive={guideEditActive && !placingGuideKind}
+                onPointerDownGuide={(e, guide) => {
+                  if (!guideEditActive || placingGuideKind || e.button !== 0) return;
+                  e.stopPropagation();
+                  pointerDownScreenRef.current = null;
+                  setSelectedGuideId(guide.id);
+                  setHoldingGuide(true);
+                  pendingGuideDragRef.current = {
+                    id: guide.id,
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    activated: false,
+                    startGroundX: null,
+                    startGroundZ: null,
+                    origX: guide.x,
+                    origZ: guide.z,
+                  };
+                }}
+              />
+            )}
+
+            {/* ガイドクリック配置プレビュー */}
+            {studioMode === 'edit' && placingGuideKind && hoverGuidePoint && (
+              <GuidePlacementGhost3D
+                kind={placingGuideKind}
+                point={hoverGuidePoint}
+                color={defaultGuideColor}
+              />
+            )}
 
             {/* 地面ペイント用ブラシプレビュー */}
             {groundPaintMode && hoverCell && (
@@ -8613,8 +9834,8 @@ export default function App() {
                 e.stopPropagation();
                 const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
                 const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
-                const hx = Math.max(-19.5, Math.min(19.5, nx));
-                const hz = Math.max(-19.5, Math.min(19.5, nz));
+                const hx = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nx));
+                const hz = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nz));
                 const hy = autoHeightSnap
                   ? detectHeightRef.current(hx, hz, EMPTY_ID_SET, true)
                   : 0;
@@ -8696,6 +9917,8 @@ export default function App() {
                   placingType === null &&
                   !groundPaintMode &&
                   !boxSelectMode &&
+                  !guideEditActive &&
+                  !placingGuideKind &&
                   !obj.locked;
                 const handlePointerDown = (e: any) => {
                   if (!interactive || e.button !== 0) return;
@@ -8814,6 +10037,14 @@ export default function App() {
                   case 'yakatabune': rendered = <Yakatabune {...props} timeOfDay={timeOfDay} />; break;
                   case 'watashibune': rendered = <Watashibune {...props} />; break;
                   case 'chokibune': rendered = <Chokibune {...props} />; break;
+                  case 'shoka': rendered = <Shoka {...props} timeOfDay={timeOfDay} />; break;
+                  case 'daihachiguruma': rendered = <Daihachiguruma {...props} />; break;
+                  case 'ojizo': rendered = <Ojizo {...props} />; break;
+                  case 'goyoChochin': rendered = <GoyoChochin {...props} timeOfDay={timeOfDay} />; break;
+                  case 'sobaYatai': rendered = <SobaYatai {...props} timeOfDay={timeOfDay} />; break;
+                  case 'katsugiYatai': rendered = <KatsugiYatai {...props} timeOfDay={timeOfDay} />; break;
+                  case 'furin': rendered = <Furin {...props} />; break;
+                  case 'izakaya': rendered = <Izakaya {...props} timeOfDay={timeOfDay} />; break;
                   default: rendered = null;
                 }
 
@@ -8874,7 +10105,7 @@ export default function App() {
               </group>
             )}
 
-            <ContactShadows opacity={0.45} scale={40} blur={2} far={10} color="#1a2e05" />
+            <ContactShadows opacity={0.45} scale={SITE_PLANE_SIZE} blur={2} far={10} color="#1a2e05" />
           </Canvas>
 
           {/* 範囲選択のマーキー矩形オーバーレイ */}
@@ -9305,6 +10536,12 @@ export default function App() {
                       <button onClick={() => togglePlaceType('idobata')} className={moduleBtn(placingType === 'idobata')}>
                         <Disc size={12} /> {itemNames.idobata}
                       </button>
+                      <button onClick={() => togglePlaceType('ojizo')} className={moduleBtn(placingType === 'ojizo')}>
+                        <Tent size={12} /> {itemNames.ojizo}
+                      </button>
+                      <button onClick={() => togglePlaceType('goyoChochin')} className={moduleBtn(placingType === 'goyoChochin')}>
+                        <LampCeiling size={12} /> {itemNames.goyoChochin}
+                      </button>
                     </div>
                   </div>
 
@@ -9331,6 +10568,12 @@ export default function App() {
                       </button>
                       <button onClick={() => togglePlaceType('nagaya')} className={moduleBtn(placingType === 'nagaya')}>
                         <Warehouse size={12} /> {itemNames.nagaya}
+                      </button>
+                      <button onClick={() => togglePlaceType('shoka')} className={moduleBtn(placingType === 'shoka')}>
+                        <Store size={12} /> {itemNames.shoka}
+                      </button>
+                      <button onClick={() => togglePlaceType('izakaya')} className={moduleBtn(placingType === 'izakaya')}>
+                        <Utensils size={12} /> {itemNames.izakaya}
                       </button>
                       <button onClick={() => togglePlaceType('banya')} className={moduleBtn(placingType === 'banya')}>
                         <ShieldAlert size={12} /> {itemNames.banya}
@@ -9389,8 +10632,525 @@ export default function App() {
                       <button onClick={() => togglePlaceType('chokibune')} className={moduleBtn(placingType === 'chokibune')}>
                         <Anchor size={12} /> {itemNames.chokibune}
                       </button>
+                      <button onClick={() => togglePlaceType('sobaYatai')} className={moduleBtn(placingType === 'sobaYatai')}>
+                        <Soup size={12} /> {itemNames.sobaYatai}
+                      </button>
+                      <button onClick={() => togglePlaceType('katsugiYatai')} className={moduleBtn(placingType === 'katsugiYatai')}>
+                        <Package size={12} /> {itemNames.katsugiYatai}
+                      </button>
+                      <button onClick={() => togglePlaceType('daihachiguruma')} className={moduleBtn(placingType === 'daihachiguruma')}>
+                        <ShoppingCart size={12} /> {itemNames.daihachiguruma}
+                      </button>
+                      <button onClick={() => togglePlaceType('furin')} className={moduleBtn(placingType === 'furin')}>
+                        <Wind size={12} /> {itemNames.furin}
+                      </button>
                     </div>
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ドラッグ可能なフローティング ガイドライン管理ウィンドウ（設計モード時のみ） */}
+          {studioMode === 'edit' && guideWindowOpen && (
+            <div
+              data-no-marquee="true"
+              style={{ left: guideWindowPos.x, top: guideWindowPos.y }}
+              className="absolute z-20 w-[308px] bg-[#13151a]/95 border border-[#303540] rounded-[2px] shadow-2xl flex flex-col overflow-hidden"
+            >
+              <div
+                onPointerDown={startGuideWindowDrag}
+                className="h-8 px-2.5 bg-[#191c22] border-b border-[#2a2e38] flex items-center justify-between cursor-move select-none"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e5e7eb] tracking-wide">
+                  <GripHorizontal size={13} className="text-[#8e95a2]" />
+                  <span>{t.guides.windowTitle}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setGuideWindowCollapsed((c) => !c)}
+                    className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#20242c] hover:bg-[#2c313b] border border-[#323744] text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
+                    title={guideWindowCollapsed ? t.guides.expand : t.guides.collapse}
+                  >
+                    {guideWindowCollapsed ? <Plus size={11} /> : <Minus size={11} />}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setGuideWindowOpen(false);
+                      setPlacingGuideKind(null);
+                      setHoverGuidePoint(null);
+                      setGuideEditMode(false);
+                    }}
+                    className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#241a1a] hover:bg-[#382323] border border-[#472d2d] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer"
+                    title={t.guides.close}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              </div>
+
+              {!guideWindowCollapsed && (
+                <div className="p-2.5 flex flex-col gap-2.5 max-h-[calc(100vh-175px)] overflow-y-auto dark-scrollbar">
+                  {/* 即時 表示・非表示 / グリッド / 盤面ドラッグ切替 */}
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      onClick={() => setShowGuides((s) => !s)}
+                      className={moduleBtn(showGuides)}
+                      title={t.toolbar.guidesToggleTitle}
+                    >
+                      {showGuides ? <Eye size={12} /> : <EyeOff size={12} />}
+                      <span>{showGuides ? t.guides.visibleOn : t.guides.visibleOff}</span>
+                    </button>
+                    <button
+                      onClick={() => setShowGrid((s) => !s)}
+                      className={moduleBtn(showGrid)}
+                      title={t.toolbar.gridToggleTitle}
+                    >
+                      <Grid3x3 size={12} />
+                      <span>{showGrid ? t.guides.gridOn : t.guides.gridOff}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <button
+                      onClick={() => {
+                        setPlacingType(null);
+                        setHoverPoint(null);
+                        setGroundPaintMode(false);
+                        setHoverCell(null);
+                        setBoxSelectMode(false);
+                        setPlacingGuideKind(null);
+                        setHoverGuidePoint(null);
+                        setGuideEditMode((e) => !e);
+                      }}
+                      className={`${moduleBtn(guideEditActive)} w-full justify-center`}
+                    >
+                      {guideEditActive ? <Unlock size={12} /> : <Lock size={12} />}
+                      <span>{guideEditActive ? t.guides.dragEditableOn : t.guides.dragEditableOff}</span>
+                    </button>
+                    <p className="text-[10px] leading-snug text-[#7c8390]">{t.guides.dragEditableHint}</p>
+                  </div>
+
+                  <div className="h-px bg-[#242831]" />
+
+                  {/* 追加する線の色＆追加ボタン */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">
+                        {t.guides.defaultColorLabel}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {GUIDE_COLOR_SWATCHES.map((swatch) => {
+                          const label =
+                            swatch === '#22c55e'
+                              ? t.guides.colorGreen
+                              : swatch === '#ffffff'
+                                ? t.guides.colorWhite
+                                : swatch === '#111827'
+                                  ? t.guides.colorBlack
+                                  : t.guides.colorAmber;
+                          return (
+                            <button
+                              key={swatch}
+                              onClick={() => setDefaultGuideColor(swatch)}
+                              className={`h-5 px-1.5 flex items-center gap-1 rounded-[2px] border text-[10px] cursor-pointer ${
+                                defaultGuideColor.toLowerCase() === swatch
+                                  ? 'bg-[#2a2e37] border-[#d97706] text-[#f3f4f6]'
+                                  : 'bg-[#17191f] border-[#2d323c] text-[#9ca3af] hover:text-[#e5e7eb]'
+                              }`}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-[1px] border border-[#4b5260] shrink-0"
+                                style={{ backgroundColor: swatch }}
+                              />
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
+                        <input
+                          type="color"
+                          value={defaultGuideColor}
+                          onChange={(e) => setDefaultGuideColor(e.target.value)}
+                          className="w-5 h-5 rounded-[2px] cursor-pointer border border-[#3a3f4a] bg-transparent p-0"
+                        />
+                      </div>
+                    </div>
+
+                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">
+                      {t.guides.addHeading}
+                    </span>
+
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { kind: 'vLine' as const, label: t.guides.kindVLine, icon: <GuideVLineIcon /> },
+                          { kind: 'hLine' as const, label: t.guides.kindHLine, icon: <GuideHLineIcon /> },
+                          { kind: 'igeta' as const, label: t.guides.kindIgeta, icon: <GuideIgetaIcon /> },
+                        ]
+                      ).map((item) => (
+                        <div key={item.kind} className="flex items-center">
+                          <button
+                            onClick={() => addGuideAtCenter(item.kind)}
+                            className={`${moduleBtn(false)} flex-1 min-w-0 px-1.5 justify-center rounded-r-none border-r-0`}
+                            title={`${item.label}`}
+                          >
+                            {item.icon}
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                          <button
+                            onClick={() => startGuideClickPlace(item.kind)}
+                            className={`w-6 h-7 flex items-center justify-center rounded-[2px] rounded-l-none border cursor-pointer transition-colors ${
+                              placingGuideKind === item.kind
+                                ? 'bg-[#2a2e37] text-[#f59e0b] border-[#525866] border-b-2 border-b-[#d97706]'
+                                : 'bg-[#1b1d22] hover:bg-[#24272e] text-[#8e95a2] hover:text-[#e5e7eb] border-[#2e323b]'
+                            }`}
+                            title={t.guides.clickPlaceTitle(item.label)}
+                          >
+                            <Crosshair size={11} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="h-px bg-[#242831]" />
+
+                  {/* 配置済みガイド一覧 */}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">
+                        {t.guides.listHeading(guideLines.length)}
+                      </span>
+                      {guideLines.length > 0 && (
+                        <button
+                          onClick={clearAllGuides}
+                          className="px-1.5 h-5 flex items-center gap-1 rounded-[2px] border border-[#5a2c2c] bg-[#241616] hover:bg-[#382020] text-[#e5a8a8] text-[10px] cursor-pointer"
+                        >
+                          <Trash2 size={10} /> {t.guides.clearAllBtn}
+                        </button>
+                      )}
+                    </div>
+
+                    {guideLines.length === 0 ? (
+                      <p className="text-[10px] leading-relaxed text-[#7c8390] bg-[#16181e] border border-[#242832] rounded-[2px] p-2">
+                        {t.guides.emptyHint}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-1 max-h-[145px] overflow-y-auto dark-scrollbar pr-0.5">
+                        {guideLines.map((guide, idx) => {
+                          const isSel = selectedGuide?.id === guide.id;
+                          const kindLabel =
+                            guide.kind === 'vLine'
+                              ? t.guides.kindVLine
+                              : guide.kind === 'hLine'
+                                ? t.guides.kindHLine
+                                : t.guides.kindIgeta;
+                          const dimText =
+                            guide.kind === 'igeta'
+                              ? `${guide.width.toFixed(1)}×${guide.depth.toFixed(1)}`
+                              : guide.kind === 'vLine'
+                                ? `L${guide.depth.toFixed(0)}m`
+                                : `L${guide.width.toFixed(0)}m`;
+
+                          return (
+                            <div
+                              key={guide.id}
+                              className={`flex items-center gap-1 px-1.5 py-1 rounded-[2px] border transition-colors ${
+                                isSel
+                                  ? 'bg-[#222630] border-[#4b5260] border-l-2 border-l-[#d97706]'
+                                  : 'bg-[#17191f] hover:bg-[#1d2028] border-[#262a34]'
+                              }`}
+                            >
+                              <button
+                                onClick={() => {
+                                  setSelectedGuideId(guide.id);
+                                  setGuideEditMode(true);
+                                }}
+                                className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-[1px] border border-[#4b5260] shrink-0"
+                                  style={{ backgroundColor: guide.color }}
+                                />
+                                <span className="text-[11px] font-medium text-[#e5e7eb] truncate">
+                                  #{idx + 1} {kindLabel}
+                                </span>
+                                <span className="text-[10px] font-mono tabular-nums text-[#8e95a2] shrink-0">
+                                  ({guide.x.toFixed(1)},{guide.z.toFixed(1)}) {dimText}
+                                </span>
+                              </button>
+                              <button
+                                onClick={() => updateGuide(guide.id, { visible: !guide.visible })}
+                                className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#13151a] hover:bg-[#262a34] border border-[#2a2e38] text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer shrink-0"
+                                title={t.guides.itemVisibleTitle}
+                              >
+                                {guide.visible ? <Eye size={10} /> : <EyeOff size={10} />}
+                              </button>
+                              <button
+                                onClick={() => deleteGuide(guide.id)}
+                                className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#211618] hover:bg-[#382124] border border-[#4a2b2e] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer shrink-0"
+                                title={t.guides.deleteBtn}
+                              >
+                                <Trash2 size={10} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 選択中ガイドの詳細位置・サイズ・拡大縮小・色調整 */}
+                  {selectedGuide && (
+                    <>
+                      <div className="h-px bg-[#242831]" />
+                      <div className="flex flex-col gap-2 bg-[#16181f] border border-[#292d38] rounded-[2px] p-2">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-semibold text-[#f59e0b] truncate">
+                            {selectedGuide.kind === 'vLine'
+                              ? t.guides.kindVLine
+                              : selectedGuide.kind === 'hLine'
+                                ? t.guides.kindHLine
+                                : t.guides.kindIgeta}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => updateGuide(selectedGuide.id, { x: 0, z: 0 })}
+                              className="px-1.5 h-5 flex items-center gap-0.5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
+                            >
+                              <LocateFixed size={10} /> {t.guides.centerBtn}
+                            </button>
+                            <button
+                              onClick={() => duplicateGuide(selectedGuide)}
+                              className="px-1.5 h-5 flex items-center gap-0.5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
+                            >
+                              <Copy size={10} /> {t.guides.duplicateBtn}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* X / Z 座標 */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                              <span>{t.guides.posX}</span>
+                              <span>{selectedGuide.x.toFixed(1)}m</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-34}
+                              max={34}
+                              step={0.5}
+                              value={selectedGuide.x}
+                              onChange={(e) => updateGuide(selectedGuide.id, { x: parseFloat(e.target.value) })}
+                              className="w-full accent-[#d97706] cursor-pointer"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                              <span>{t.guides.posZ}</span>
+                              <span>{selectedGuide.z.toFixed(1)}m</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-34}
+                              max={34}
+                              step={0.5}
+                              value={selectedGuide.z}
+                              onChange={(e) => updateGuide(selectedGuide.id, { z: parseFloat(e.target.value) })}
+                              className="w-full accent-[#d97706] cursor-pointer"
+                            />
+                          </div>
+                        </div>
+
+                        {/* 長さ / 井桁拡大縮小 */}
+                        {selectedGuide.kind === 'vLine' && (
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                              <span>{t.guides.length}</span>
+                              <span>{selectedGuide.depth.toFixed(1)}m</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={4}
+                              max={68}
+                              step={1}
+                              value={selectedGuide.depth}
+                              onChange={(e) => updateGuide(selectedGuide.id, { depth: parseFloat(e.target.value) })}
+                              className="w-full accent-[#d97706] cursor-pointer"
+                            />
+                          </div>
+                        )}
+
+                        {selectedGuide.kind === 'hLine' && (
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                              <span>{t.guides.length}</span>
+                              <span>{selectedGuide.width.toFixed(1)}m</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={4}
+                              max={68}
+                              step={1}
+                              value={selectedGuide.width}
+                              onChange={(e) => updateGuide(selectedGuide.id, { width: parseFloat(e.target.value) })}
+                              className="w-full accent-[#d97706] cursor-pointer"
+                            />
+                          </div>
+                        )}
+
+                        {selectedGuide.kind === 'igeta' && (
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] text-[#8e95a2]">{t.guides.uniformScale}</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => scaleIgetaGuide(selectedGuide.id, 0.9)}
+                                  className="px-1.5 h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] font-mono cursor-pointer"
+                                >
+                                  -10%
+                                </button>
+                                <button
+                                  onClick={() => scaleIgetaGuide(selectedGuide.id, 1.1)}
+                                  className="px-1.5 h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] font-mono cursor-pointer"
+                                >
+                                  +10%
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1">
+                              <button
+                                onClick={() => setIgetaSizePreset(selectedGuide.id, 20, 12)}
+                                className="h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
+                              >
+                                {t.guides.presetSmall}
+                              </button>
+                              <button
+                                onClick={() => setIgetaSizePreset(selectedGuide.id, 40, 14)}
+                                className="h-5 rounded-[2px] border border-[#5c4520] bg-[#1f1a12] hover:bg-[#2c2418] text-[#f59e0b] text-[10px] font-semibold cursor-pointer"
+                              >
+                                {t.guides.presetNamako}
+                              </button>
+                              <button
+                                onClick={() => setIgetaSizePreset(selectedGuide.id, 56, 6)}
+                                className="h-5 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[10px] cursor-pointer"
+                              >
+                                {t.guides.presetWide}
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="flex flex-col gap-0.5">
+                                <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                                  <span>{t.guides.innerWidth}</span>
+                                  <span>{selectedGuide.width.toFixed(1)}m</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={4}
+                                  max={64}
+                                  step={0.5}
+                                  value={selectedGuide.width}
+                                  onChange={(e) => updateGuide(selectedGuide.id, { width: parseFloat(e.target.value) })}
+                                  className="w-full accent-[#d97706] cursor-pointer"
+                                />
+                              </div>
+                              <div className="flex flex-col gap-0.5">
+                                <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                                  <span>{t.guides.innerDepth}</span>
+                                  <span>{selectedGuide.depth.toFixed(1)}m</span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={4}
+                                  max={64}
+                                  step={0.5}
+                                  value={selectedGuide.depth}
+                                  onChange={(e) => updateGuide(selectedGuide.id, { depth: parseFloat(e.target.value) })}
+                                  className="w-full accent-[#d97706] cursor-pointer"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col gap-0.5">
+                              <div className="flex justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                                <span>{t.guides.armExtend}</span>
+                                <span>{selectedGuide.armExtend.toFixed(1)}m</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={30}
+                                step={0.5}
+                                value={selectedGuide.armExtend}
+                                onChange={(e) => updateGuide(selectedGuide.id, { armExtend: parseFloat(e.target.value) })}
+                                className="w-full accent-[#d97706] cursor-pointer"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 回転 */}
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center justify-between text-[10px] text-[#9ca3af] font-mono tabular-nums">
+                            <span>{t.guides.rotation}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span>{Math.round(((selectedGuide.rotationY * 180) / Math.PI) % 360)}°</span>
+                              <button
+                                onClick={() => {
+                                  const snapped = Math.round(selectedGuide.rotationY / (Math.PI / 2)) * (Math.PI / 2);
+                                  updateGuide(selectedGuide.id, { rotationY: snapped });
+                                }}
+                                className="px-1 h-4 rounded-[2px] border border-[#2e323b] bg-[#1b1d22] hover:bg-[#24272e] text-[#cfd4dc] text-[9px] cursor-pointer"
+                              >
+                                {t.guides.snap90}
+                              </button>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={355}
+                            step={5}
+                            value={((Math.round((selectedGuide.rotationY * 180) / Math.PI) % 360) + 360) % 360}
+                            onChange={(e) =>
+                              updateGuide(selectedGuide.id, {
+                                rotationY: (parseFloat(e.target.value) * Math.PI) / 180,
+                              })
+                            }
+                            className="w-full accent-[#d97706] cursor-pointer"
+                          />
+                        </div>
+
+                        {/* 個別線の色 */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-[#9ca3af]">{t.guides.defaultColorLabel}</span>
+                          <div className="flex items-center gap-1">
+                            {GUIDE_COLOR_SWATCHES.map((swatch) => (
+                              <button
+                                key={swatch}
+                                onClick={() => updateGuide(selectedGuide.id, { color: swatch })}
+                                className={`w-5 h-5 flex items-center justify-center rounded-[2px] border cursor-pointer ${
+                                  selectedGuide.color.toLowerCase() === swatch
+                                    ? 'border-[#d97706] ring-1 ring-[#d97706]'
+                                    : 'border-[#3a3f4a]'
+                                }`}
+                                style={{ backgroundColor: swatch }}
+                              />
+                            ))}
+                            <input
+                              type="color"
+                              value={selectedGuide.color}
+                              onChange={(e) => updateGuide(selectedGuide.id, { color: e.target.value })}
+                              className="w-5 h-5 rounded-[2px] cursor-pointer border border-[#3a3f4a] bg-transparent p-0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -9400,19 +11160,25 @@ export default function App() {
           {studioMode === 'edit' ? (
             <div className="absolute bottom-3 left-0 right-0 flex justify-center pointer-events-none z-10">
               <div className="bg-[#111317]/92 text-[#cfd4dc] px-3.5 py-1.5 rounded-[2px] text-[11px] font-medium border border-[#2c3038] shadow-md">
-                {groundPaintMode
+                {placingGuideKind
                   ? continuousMode
-                    ? t.footer.paintCont
-                    : t.footer.paintOnce
-                  : boxSelectMode
-                    ? t.footer.boxSelect
-                    : placingType
-                      ? continuousMode
-                        ? t.footer.placeCont
-                        : t.footer.placeOnce
-                      : viewMode === 'top'
-                        ? t.footer.topIdle
-                        : t.footer.orbitIdle}
+                    ? t.footer.guidePlaceCont
+                    : t.footer.guidePlaceOnce
+                  : groundPaintMode
+                    ? continuousMode
+                      ? t.footer.paintCont
+                      : t.footer.paintOnce
+                    : boxSelectMode
+                      ? t.footer.boxSelect
+                      : placingType
+                        ? continuousMode
+                          ? t.footer.placeCont
+                          : t.footer.placeOnce
+                        : guideEditActive
+                          ? t.footer.guideEditIdle
+                          : viewMode === 'top'
+                            ? t.footer.topIdle
+                            : t.footer.orbitIdle}
               </div>
             </div>
           ) : !showcaseHideHud ? (
