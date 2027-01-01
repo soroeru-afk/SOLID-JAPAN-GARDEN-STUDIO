@@ -54,7 +54,7 @@ import {
   SuiroJunctionInfo,
   SuiroWaterQuad,
 } from './gardenModels';
-import { JapaneseGardenBgmEngine } from './japaneseBgm';
+import { JapaneseGardenBgmEngine, playTempleBellChime } from './japaneseBgm';
 import { BUILTIN_DEFAULT_GARDEN_DATA } from './defaultGarden';
 import {
   usePwaStatus,
@@ -159,7 +159,13 @@ type ObjType =
   | 'hatago'
   | 'mago'
   | 'komatsunagi'
-  | 'umatsunagiIshi';
+  | 'umatsunagiIshi'
+  | 'sanmon'
+  | 'shoro'
+  | 'bousan'
+  | 'kashi'
+  | 'watashiba'
+  | 'funayado';
 
 const SITE_TILE_MIN = -34;
 const SITE_TILE_MAX = 33;
@@ -170,7 +176,7 @@ const SITE_OBSTACLE_BOUND = 33.0;
 
 type ViewMode = 'top' | '3d' | 'street';
 type StudioMode = 'edit' | 'showcase';
-type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
+type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'lowDroneWide' | 'followActor';
 type FollowAngle = 'back' | 'sideLeft' | 'sideRight' | 'front';
 type BgmSource = 'builtin' | 'custom';
 const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
@@ -207,6 +213,12 @@ interface DroneConfig {
   orbitSpeed: number;
   lowHeight: number;
   lowSpeed: number;
+  lowRangeX: number;
+  lowRangeZ: number;
+  lowWideHeight: number;
+  lowWideSpeed: number;
+  lowWideRangeX: number;
+  lowWideRangeZ: number;
   followActorId: string | null;
   followDistance: number;
   followHeight: number;
@@ -219,6 +231,12 @@ const DEFAULT_DRONE_CONFIG: DroneConfig = {
   orbitSpeed: 0.65,
   lowHeight: 2.1,
   lowSpeed: 0.6,
+  lowRangeX: 11.2,
+  lowRangeZ: 10.6,
+  lowWideHeight: 2.8,
+  lowWideSpeed: 0.7,
+  lowWideRangeX: 27.5,
+  lowWideRangeZ: 27.5,
   followActorId: null,
   followDistance: 4.8,
   followHeight: 2.2,
@@ -236,6 +254,7 @@ const SHOWCASE_CAMERA_LABELS: Record<ShowcaseCameraMode, string> = {
   fixed: '固定・自由操作',
   orbitDrone: '中心周回ドローン',
   lowDrone: '地上目線ツアー',
+  lowDroneWide: '広域地上ツアー',
   followActor: 'キャラ追従カメラ',
 };
 
@@ -321,6 +340,12 @@ const ITEM_NAMES: Record<ObjType, string> = {
   mago: '馬子（駄馬引き）',
   komatsunagi: '駒つなぎ柵',
   umatsunagiIshi: '馬つなぎ石',
+  sanmon: '寺の山門',
+  shoro: '寺の鐘（鐘楼）',
+  bousan: '坊さん（僧侶）',
+  kashi: '河岸（かし）',
+  watashiba: '渡し場（わたしば）',
+  funayado: '船宿（ふなやど）',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -375,6 +400,7 @@ const ACTOR_TYPES = new Set<ObjType>([
   'obugyosama',
   'kunoichi',
   'mago',
+  'bousan',
 ]);
 
 const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
@@ -405,6 +431,11 @@ const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
   'tera',
   'tanbo',
   'hatago',
+  'sanmon',
+  'shoro',
+  'kashi',
+  'watashiba',
+  'funayado',
 ]);
 
 const AUTO_CLIMB_TYPES = new Set<ObjType>([
@@ -465,6 +496,8 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'haka',
   'komatsunagi',
   'umatsunagiIshi',
+  'shoro',
+  'bousan',
 ]);
 
 const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja', 'kunoichi']);
@@ -490,7 +523,8 @@ function getDefaultMotionForType(type: ObjType, kind: MotionKind = 'none'): Obje
                 type === 'oiran' ||
                 type === 'tonosama' ||
                 type === 'nagakamishimo' ||
-                type === 'roju'
+                type === 'roju' ||
+                type === 'bousan'
               ? 0.85
               : 1.15;
   return {
@@ -524,7 +558,8 @@ function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig |
                   type === 'oiran' ||
                   type === 'tonosama' ||
                   type === 'nagakamishimo' ||
-                  type === 'roju'
+                  type === 'roju' ||
+                  type === 'bousan'
                 ? 0.85
                 : 1.15;
   const speed =
@@ -768,9 +803,45 @@ function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], 
       const vz = Math.cos(rotY);
       const dx = x - o.position[0];
       const dz = z - o.position[2];
+      const localX = dx * ux + dz * uz;
+      const localZ = dx * vx + dz * vz;
+      // 高台石垣本体（正面石段口を除く）
+      if (Math.abs(localX) < 3.4 * s + 0.45 && localZ > -3.45 * s - 0.45 && localZ < 2.45 * s + 0.45) {
+        return false;
+      }
+      // 階段左右の石袖壁（中央階段は登攀可能として開放）
+      if (Math.abs(localX) >= 0.96 * s && Math.abs(localX) < 1.38 * s + 0.35 && localZ >= 2.45 * s && localZ < 4.35 * s + 0.35) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'sanmon') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const localX = dx * ux + dz * uz;
+      const localZ = dx * vx + dz * vz;
+      // 中央参道（Math.abs(localX) < 0.72*s）は通り抜け可能とし、左右の門柱・仁王間基壇のみ障害物とする
+      if (Math.abs(localX) >= 0.72 * s && Math.abs(localX) < 2.75 * s + 0.4 && Math.abs(localZ) < 1.25 * s + 0.4) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'shoro') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
       const along = Math.abs(dx * ux + dz * uz);
       const perp = Math.abs(dx * vx + dz * vz);
-      if (along < 2.75 * s + 0.45 && perp < 2.25 * s + 0.45) {
+      if (along < 1.3 * s + 0.4 && perp < 1.3 * s + 0.4) {
         return false;
       }
       continue;
@@ -786,6 +857,53 @@ function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], 
       const along = Math.abs(dx * ux + dz * uz);
       const perp = Math.abs(dx * vx + dz * vz);
       if (along < 2.4 * s + 0.45 && perp < 1.8 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'funayado') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.25 * s + 0.45 && perp < 1.8 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'kashi') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const localX = dx * ux + dz * uz;
+      const localZ = dx * vx + dz * vz;
+      // 左側の荷捌き庇・積荷米俵・右側の常夜灯周りを障害物とし、桟橋通路・石段は移動可能にする
+      if (localX > -2.15 * s - 0.35 && localX < 1.15 * s + 0.35 && localZ > -1.55 * s - 0.35 && localZ < -0.25 * s + 0.3) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'watashiba') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const localX = dx * ux + dz * uz;
+      const localZ = dx * vx + dz * vz;
+      // 待合ベンチ＆立札の裏側部分を障害物とし、桟橋と前面通路は開放
+      if (Math.abs(localX) < 1.3 * s + 0.35 && localZ > -1.75 * s - 0.35 && localZ < -0.85 * s + 0.3) {
         return false;
       }
       continue;
@@ -889,11 +1007,12 @@ interface GroundConfig {
   texture: GroundTextureKind;
   color: string;
   brightness: number;
+  elevation?: number;
 }
 
 type GroundTile = GroundConfig;
 type BrushSize = 1 | 3 | 5;
-type BrushTool = 'paint' | 'erase';
+type BrushTool = 'paint' | 'select' | 'enclosure' | 'erase';
 type SidebarTab = 'objects' | 'ground';
 
 const GROUND_KINDS: GroundTextureKind[] = ['grass', 'moss', 'soil', 'gravel', 'sand', 'stone'];
@@ -902,13 +1021,32 @@ const DEFAULT_GROUND_CONFIG: GroundConfig = {
   texture: 'grass',
   color: '#648524',
   brightness: 1.0,
+  elevation: 0,
 };
 
 const DEFAULT_BRUSH_CONFIG: GroundConfig = {
   texture: 'soil',
   color: '#6e5038',
   brightness: 0.95,
+  elevation: 0,
 };
+
+function getGroundSurfaceY(
+  x: number,
+  z: number,
+  groundConfig: GroundConfig,
+  groundTiles: Record<string, GroundTile>
+): number {
+  const gx = Math.floor(x);
+  const gz = Math.floor(z);
+  const baseH = groundConfig.elevation ?? 0;
+  if (gx < SITE_TILE_MIN || gx > SITE_TILE_MAX || gz < SITE_TILE_MIN || gz > SITE_TILE_MAX) {
+    return baseH;
+  }
+  const tile = groundTiles[`${gx},${gz}`];
+  if (!tile) return baseH;
+  return Math.max(baseH, tile.elevation ?? 0);
+}
 
 const GROUND_COLOR_SWATCHES: { label: string; color: string }[] = [
   { label: '標準芝', color: '#648524' },
@@ -1206,15 +1344,32 @@ function CameraController({
       } else if (showcaseCameraMode === 'lowDrone') {
         droneTimeRef.current += dt * 0.22 * droneConfig.lowSpeed;
         const t = droneTimeRef.current;
+        const rx = droneConfig.lowRangeX;
+        const rz = droneConfig.lowRangeZ;
         _camGoalPos.set(
-          Math.sin(t) * 11.2,
+          Math.sin(t) * rx,
           droneConfig.lowHeight + Math.sin(t * 1.6) * 0.38,
-          Math.cos(t * 0.72) * 10.6
+          Math.cos(t * 0.72) * rz
         );
         _camGoalLook.set(
-          Math.sin(t + 0.55) * 4.2,
+          Math.sin(t + 0.55) * (rx * 0.38),
           1.2,
-          Math.cos((t + 0.55) * 0.72) * 3.8
+          Math.cos((t + 0.55) * 0.72) * (rz * 0.36)
+        );
+      } else if (showcaseCameraMode === 'lowDroneWide') {
+        droneTimeRef.current += dt * 0.14 * droneConfig.lowWideSpeed;
+        const t = droneTimeRef.current;
+        const rx = droneConfig.lowWideRangeX;
+        const rz = droneConfig.lowWideRangeZ;
+        _camGoalPos.set(
+          Math.sin(t) * rx,
+          droneConfig.lowWideHeight + Math.sin(t * 1.4) * 0.48,
+          Math.cos(t * 0.72) * rz
+        );
+        _camGoalLook.set(
+          Math.sin(t + 0.62) * (rx * 0.48),
+          1.45,
+          Math.cos((t + 0.62) * 0.72) * (rz * 0.48)
         );
       } else if (showcaseCameraMode === 'followActor') {
         const targetGroup = followTargetId ? actorGroupRefs.current.get(followTargetId) : undefined;
@@ -1348,15 +1503,23 @@ function SceneBridge({
   sceneObjectsGroupRef,
   detectHeightRef,
   cameraRef,
+  groundConfig,
+  groundTiles,
 }: {
   sceneObjectsGroupRef: React.RefObject<THREE.Group | null>;
   detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>;
   cameraRef: React.MutableRefObject<THREE.Camera | null>;
+  groundConfig: GroundConfig;
+  groundTiles: Record<string, GroundTile>;
 }) {
   const { camera } = useThree();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const originVec = useMemo(() => new THREE.Vector3(), []);
   const downVec = useMemo(() => new THREE.Vector3(0, -1, 0), []);
+  const groundConfigRef = useRef(groundConfig);
+  const groundTilesRef = useRef(groundTiles);
+  groundConfigRef.current = groundConfig;
+  groundTilesRef.current = groundTiles;
 
   useEffect(() => {
     cameraRef.current = camera;
@@ -1364,8 +1527,11 @@ function SceneBridge({
 
   useEffect(() => {
     detectHeightRef.current = (x: number, z: number, excludeIds: Set<string>, preferRoof = false) => {
+      const groundFloorY = getGroundSurfaceY(x, z, groundConfigRef.current, groundTilesRef.current);
+      const clampGround = (h: number) => Math.round(Math.max(groundFloorY, Math.min(12.0, h)) * 100) / 100;
+
       const root = sceneObjectsGroupRef.current;
-      if (!root) return 0;
+      if (!root) return clampGround(0);
 
       root.updateMatrixWorld(true);
       originVec.set(x, 30, z);
@@ -1400,60 +1566,84 @@ function SceneBridge({
         validHits.push({ y: hit.point.y, type: gardenType });
       }
 
-      if (validHits.length === 0) return 0;
+      if (validHits.length === 0) return clampGround(0);
 
       const topHit = validHits[0];
 
       // 東屋・武家屋敷の屋根が上にある場合、通常は下の縁側・床板(0.02〜1.75m)を優先して乗せる
       // 忍者など屋根上登攀が可能な種別(preferRoof=true)は最上部の屋根を優先する
-      if (!preferRoof && (topHit.type === 'azumaya' || topHit.type === 'bukeYashiki') && topHit.y > 1.75) {
-        const deckHit = validHits.find((h) => h.y >= 0.02 && h.y <= 1.75);
+      if (!preferRoof && (topHit.type === 'azumaya' || topHit.type === 'bukeYashiki') && topHit.y > groundFloorY + 1.75) {
+        const deckHit = validHits.find((h) => h.y >= groundFloorY + 0.02 && h.y <= groundFloorY + 1.75);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+          return clampGround(deckHit.y);
         }
       }
 
       // 火の見櫓は通常キャラは見張り台床面(4.2〜5.2m)に乗り、忍者(preferRoof=true)は屋根上へ登る
-      if (!preferRoof && topHit.type === 'hinomiYagura' && topHit.y > 5.3) {
-        const deckHit = validHits.find((h) => h.type === 'hinomiYagura' && h.y >= 4.2 && h.y <= 5.2);
+      if (!preferRoof && topHit.type === 'hinomiYagura' && topHit.y > groundFloorY + 5.3) {
+        const deckHit = validHits.find((h) => h.type === 'hinomiYagura' && h.y >= groundFloorY + 4.2 && h.y <= groundFloorY + 5.2);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+          return clampGround(deckHit.y);
         }
       }
 
-      // 天守閣は通常キャラは石垣天守台・石階段(0.02〜2.0m)に乗り、忍者・くノ一(preferRoof=true)は屋根・望楼へ登る
-      if (!preferRoof && topHit.type === 'tenshukaku' && topHit.y > 2.05) {
-        const deckHit = validHits.find((h) => h.type === 'tenshukaku' && h.y >= 0.02 && h.y <= 2.05);
+      // 天守閣は通常キャラは石垣天守台・石階段(0.02〜2.05m)に乗り、忍者・くノ一(preferRoof=true)は屋根・望楼へ登る
+      if (!preferRoof && topHit.type === 'tenshukaku' && topHit.y > groundFloorY + 2.05) {
+        const deckHit = validHits.find((h) => h.type === 'tenshukaku' && h.y >= groundFloorY + 0.02 && h.y <= groundFloorY + 2.05);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+          return clampGround(deckHit.y);
         }
       }
 
-      // 奉行所・寺・旅籠は通常キャラは縁側・お白洲・上段の間・基壇(0.02〜1.25m)に乗せ、忍者・くノ一は屋根上可
-      if (!preferRoof && (topHit.type === 'bugyosho' || topHit.type === 'tera' || topHit.type === 'hatago') && topHit.y > 1.25) {
-        const deckHit = validHits.find((h) => h.type === topHit.type && h.y >= 0.02 && h.y <= 1.25);
+      // 奉行所・旅籠・船宿は通常キャラは縁側・お白洲・上段の間(0.02〜1.25m)に乗せ、忍者・くノ一は屋根上可
+      if (!preferRoof && (topHit.type === 'bugyosho' || topHit.type === 'hatago' || topHit.type === 'funayado') && topHit.y > groundFloorY + 1.25) {
+        const deckHit = validHits.find((h) => h.type === topHit.type && h.y >= groundFloorY + 0.02 && h.y <= groundFloorY + 1.25);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+          return clampGround(deckHit.y);
+        }
+      }
+
+      // 河岸・渡し場は通常キャラは護岸・木製桟橋・石段(0.02〜1.15m)に乗せ、忍者・くノ一は庇屋根上可
+      if (!preferRoof && (topHit.type === 'kashi' || topHit.type === 'watashiba') && topHit.y > groundFloorY + 1.15) {
+        const deckHit = validHits.find((h) => h.type === topHit.type && h.y >= groundFloorY + 0.02 && h.y <= groundFloorY + 1.15);
+        if (deckHit) {
+          return clampGround(deckHit.y);
+        }
+      }
+
+      // 寺（高台仕様）は通常キャラは石段・高台テラス・縁側(0.02〜2.2m)に乗せ、忍者・くノ一は屋根上可
+      if (!preferRoof && topHit.type === 'tera' && topHit.y > groundFloorY + 2.2) {
+        const deckHit = validHits.find((h) => h.type === 'tera' && h.y >= groundFloorY + 0.02 && h.y <= groundFloorY + 2.2);
+        if (deckHit) {
+          return clampGround(deckHit.y);
+        }
+      }
+
+      // 寺の山門・鐘楼は通常キャラは石敷通路・基壇(0.02〜0.75m)に乗せ、忍者・くノ一は屋根上可
+      if (!preferRoof && (topHit.type === 'sanmon' || topHit.type === 'shoro') && topHit.y > groundFloorY + 0.75) {
+        const baseHit = validHits.find((h) => h.type === topHit.type && h.y >= groundFloorY + 0.02 && h.y <= groundFloorY + 0.75);
+        if (baseHit) {
+          return clampGround(baseHit.y);
         }
       }
 
       // 太鼓橋の高欄(手すり)の上より木製踏板(0.15〜0.78m)を優先して乗せる
-      if (topHit.type === 'bridge' && topHit.y > 0.78) {
-        const plankHit = validHits.find((h) => h.type === 'bridge' && h.y >= 0.15 && h.y <= 0.78);
+      if (topHit.type === 'bridge' && topHit.y > groundFloorY + 0.78) {
+        const plankHit = validHits.find((h) => h.type === 'bridge' && h.y >= groundFloorY + 0.15 && h.y <= groundFloorY + 0.78);
         if (plankHit) {
-          return Math.round(Math.max(0, Math.min(12.0, plankHit.y)) * 100) / 100;
+          return clampGround(plankHit.y);
         }
       }
 
       // 屋形船の屋根が上にある場合、通常は船内甲板・座敷面(0.15〜0.65m)を優先して乗せる（忍者は屋根上可）
-      if (!preferRoof && topHit.type === 'yakatabune' && topHit.y > 0.65) {
-        const deckHit = validHits.find((h) => h.type === 'yakatabune' && h.y >= 0.15 && h.y <= 0.65);
+      if (!preferRoof && topHit.type === 'yakatabune' && topHit.y > groundFloorY + 0.65) {
+        const deckHit = validHits.find((h) => h.type === 'yakatabune' && h.y >= groundFloorY + 0.15 && h.y <= groundFloorY + 0.65);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+          return clampGround(deckHit.y);
         }
       }
 
-      return Math.round(Math.max(0, Math.min(12.0, topHit.y)) * 100) / 100;
+      return clampGround(topHit.y);
     };
   }, [sceneObjectsGroupRef, detectHeightRef, raycaster, originVec, downVec]);
 
@@ -1511,6 +1701,7 @@ const _tilePlaneGeo = (() => {
   geo.rotateX(-Math.PI / 2);
   return geo;
 })();
+const _tileBoxGeo = new THREE.BoxGeometry(1, 1, 1);
 
 interface PlacedGroundTile {
   gx: number;
@@ -1521,21 +1712,44 @@ interface PlacedGroundTile {
 function GroundKindInstances({
   kind,
   tiles,
+  baseElevation,
+  onElevatedTilePointerDown,
+  onElevatedTilePointerMove,
+  onElevatedTilePointerUp,
 }: {
   kind: GroundTextureKind;
   tiles: PlacedGroundTile[];
+  baseElevation: number;
+  onElevatedTilePointerDown?: (gx: number, gz: number, e: any) => void;
+  onElevatedTilePointerMove?: (gx: number, gz: number, e: any) => void;
+  onElevatedTilePointerUp?: (gx: number, gz: number, e: any) => void;
 }) {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const flatMeshRef = useRef<THREE.InstancedMesh>(null);
+  const elevMeshRef = useRef<THREE.InstancedMesh>(null);
   const material = useMemo(() => getGroundMaterials()[kind].tileMaterial, [kind]);
 
+  const { flatTiles, elevatedTiles } = useMemo(() => {
+    const flat: PlacedGroundTile[] = [];
+    const elevated: PlacedGroundTile[] = [];
+    for (const item of tiles) {
+      const topY = Math.max(baseElevation, item.tile.elevation ?? 0);
+      if (topY - baseElevation > 0.005 || (baseElevation > 0.005 && topY > 0.005)) {
+        elevated.push(item);
+      } else {
+        flat.push(item);
+      }
+    }
+    return { flatTiles: flat, elevatedTiles: elevated };
+  }, [tiles, baseElevation]);
+
   useLayoutEffect(() => {
-    const mesh = meshRef.current;
+    const mesh = flatMeshRef.current;
     if (!mesh) return;
 
-    const count = Math.min(tiles.length, MAX_GROUND_TILES);
+    const count = Math.min(flatTiles.length, MAX_GROUND_TILES);
     for (let i = 0; i < count; i++) {
-      const { gx, gz, tile } = tiles[i];
-      _tileDummy.position.set(gx + 0.5, -0.002, gz + 0.5);
+      const { gx, gz, tile } = flatTiles[i];
+      _tileDummy.position.set(gx + 0.5, baseElevation - 0.002, gz + 0.5);
       _tileDummy.rotation.set(0, 0, 0);
       _tileDummy.scale.set(1, 1, 1);
       _tileDummy.updateMatrix();
@@ -1549,19 +1763,83 @@ function GroundKindInstances({
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [tiles]);
+  }, [flatTiles, baseElevation]);
+
+  useLayoutEffect(() => {
+    const mesh = elevMeshRef.current;
+    if (!mesh) return;
+
+    const count = Math.min(elevatedTiles.length, MAX_GROUND_TILES);
+    for (let i = 0; i < count; i++) {
+      const { gx, gz, tile } = elevatedTiles[i];
+      const topY = Math.max(baseElevation, tile.elevation ?? 0);
+      _tileDummy.position.set(gx + 0.5, topY * 0.5, gz + 0.5);
+      _tileDummy.rotation.set(0, 0, 0);
+      _tileDummy.scale.set(1, topY, 1);
+      _tileDummy.updateMatrix();
+      mesh.setMatrixAt(i, _tileDummy.matrix);
+
+      _tileColor.set(tile.color).multiplyScalar(tile.brightness);
+      mesh.setColorAt(i, _tileColor);
+    }
+
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [elevatedTiles, baseElevation]);
 
   return (
-    <instancedMesh
-      ref={meshRef}
-      args={[_tilePlaneGeo, material, MAX_GROUND_TILES]}
-      receiveShadow
-      frustumCulled={false}
-    />
+    <>
+      {flatTiles.length > 0 && (
+        <instancedMesh
+          ref={flatMeshRef}
+          args={[_tilePlaneGeo, material, MAX_GROUND_TILES]}
+          receiveShadow
+          frustumCulled={false}
+        />
+      )}
+      {elevatedTiles.length > 0 && (
+        <instancedMesh
+          ref={elevMeshRef}
+          args={[_tileBoxGeo, material, MAX_GROUND_TILES]}
+          castShadow
+          receiveShadow
+          frustumCulled={false}
+          onPointerDown={(e) => {
+            if (e.instanceId === undefined) return;
+            const item = elevatedTiles[e.instanceId];
+            if (item && onElevatedTilePointerDown) onElevatedTilePointerDown(item.gx, item.gz, e);
+          }}
+          onPointerMove={(e) => {
+            if (e.instanceId === undefined) return;
+            const item = elevatedTiles[e.instanceId];
+            if (item && onElevatedTilePointerMove) onElevatedTilePointerMove(item.gx, item.gz, e);
+          }}
+          onPointerUp={(e) => {
+            if (e.instanceId === undefined) return;
+            const item = elevatedTiles[e.instanceId];
+            if (item && onElevatedTilePointerUp) onElevatedTilePointerUp(item.gx, item.gz, e);
+          }}
+        />
+      )}
+    </>
   );
 }
 
-function PartialGroundTiles({ groundTiles }: { groundTiles: Record<string, GroundTile> }) {
+function PartialGroundTiles({
+  groundTiles,
+  baseElevation,
+  onElevatedTilePointerDown,
+  onElevatedTilePointerMove,
+  onElevatedTilePointerUp,
+}: {
+  groundTiles: Record<string, GroundTile>;
+  baseElevation: number;
+  onElevatedTilePointerDown?: (gx: number, gz: number, e: any) => void;
+  onElevatedTilePointerMove?: (gx: number, gz: number, e: any) => void;
+  onElevatedTilePointerUp?: (gx: number, gz: number, e: any) => void;
+}) {
   const grouped = useMemo(() => {
     const buckets: Record<GroundTextureKind, PlacedGroundTile[]> = {
       grass: [],
@@ -1588,10 +1866,152 @@ function PartialGroundTiles({ groundTiles }: { groundTiles: Record<string, Groun
     <>
       {GROUND_KINDS.map((kind) =>
         grouped[kind].length > 0 ? (
-          <GroundKindInstances key={kind} kind={kind} tiles={grouped[kind]} />
+          <GroundKindInstances
+            key={kind}
+            kind={kind}
+            tiles={grouped[kind]}
+            baseElevation={baseElevation}
+            onElevatedTilePointerDown={onElevatedTilePointerDown}
+            onElevatedTilePointerMove={onElevatedTilePointerMove}
+            onElevatedTilePointerUp={onElevatedTilePointerUp}
+          />
         ) : null
       )}
     </>
+  );
+}
+
+// === 選択中の地面タイル・盛土ハイライト（InstancedMesh） ===
+function SelectedGroundTilesOverlay({
+  selectedTileKeys,
+  groundTiles,
+  baseElevation,
+}: {
+  selectedTileKeys: string[];
+  groundTiles: Record<string, GroundTile>;
+  baseElevation: number;
+}) {
+  const wireMeshRef = useRef<THREE.InstancedMesh>(null);
+  const fillMeshRef = useRef<THREE.InstancedMesh>(null);
+  const wireMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#fbbf24',
+        wireframe: true,
+        transparent: true,
+        opacity: 0.92,
+      }),
+    []
+  );
+  const fillMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: '#f59e0b',
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      }),
+    []
+  );
+
+  const selectedItems = useMemo(() => {
+    const out: { gx: number; gz: number; topY: number }[] = [];
+    for (const key of selectedTileKeys) {
+      const tile = groundTiles[key];
+      const sep = key.indexOf(',');
+      if (sep === -1) continue;
+      const gx = Number(key.slice(0, sep));
+      const gz = Number(key.slice(sep + 1));
+      if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
+      if (gx < SITE_TILE_MIN || gx > SITE_TILE_MAX || gz < SITE_TILE_MIN || gz > SITE_TILE_MAX) continue;
+      const topY = tile ? Math.max(baseElevation, tile.elevation ?? 0) : baseElevation;
+      out.push({ gx, gz, topY });
+    }
+    return out;
+  }, [selectedTileKeys, groundTiles, baseElevation]);
+
+  useLayoutEffect(() => {
+    const wireMesh = wireMeshRef.current;
+    const fillMesh = fillMeshRef.current;
+    if (!wireMesh || !fillMesh) return;
+
+    const count = Math.min(selectedItems.length, MAX_GROUND_TILES);
+    for (let i = 0; i < count; i++) {
+      const { gx, gz, topY } = selectedItems[i];
+      const boxH = Math.max(0.05, topY + 0.02);
+      const centerY = topY > 0.005 ? topY * 0.5 + 0.005 : baseElevation + 0.025;
+      _tileDummy.position.set(gx + 0.5, centerY, gz + 0.5);
+      _tileDummy.rotation.set(0, 0, 0);
+      _tileDummy.scale.set(1.015, boxH, 1.015);
+      _tileDummy.updateMatrix();
+      wireMesh.setMatrixAt(i, _tileDummy.matrix);
+
+      _tileDummy.position.set(gx + 0.5, topY + 0.022, gz + 0.5);
+      _tileDummy.scale.set(0.98, 1, 0.98);
+      _tileDummy.updateMatrix();
+      fillMesh.setMatrixAt(i, _tileDummy.matrix);
+    }
+
+    wireMesh.count = count;
+    wireMesh.instanceMatrix.needsUpdate = true;
+    wireMesh.computeBoundingSphere();
+
+    fillMesh.count = count;
+    fillMesh.instanceMatrix.needsUpdate = true;
+    fillMesh.computeBoundingSphere();
+  }, [selectedItems, baseElevation]);
+
+  if (selectedItems.length === 0) return null;
+
+  return (
+    <>
+      <instancedMesh
+        ref={wireMeshRef}
+        args={[_tileBoxGeo, wireMat, MAX_GROUND_TILES]}
+        frustumCulled={false}
+        raycast={() => null}
+      />
+      <instancedMesh
+        ref={fillMeshRef}
+        args={[_tilePlaneGeo, fillMat, MAX_GROUND_TILES]}
+        frustumCulled={false}
+        raycast={() => null}
+      />
+    </>
+  );
+}
+
+// === 地面範囲選択中の矩形プレビュー（対角ドラッグ） ===
+function GroundRectSelectOverlay({
+  rect,
+  baseElevation,
+}: {
+  rect: { minGx: number; maxGx: number; minGz: number; maxGz: number; y: number; mode: 'select' | 'erase' };
+  baseElevation: number;
+}) {
+  const w = rect.maxGx - rect.minGx + 1;
+  const d = rect.maxGz - rect.minGz + 1;
+  const cx = (rect.minGx + rect.maxGx + 1) * 0.5;
+  const cz = (rect.minGz + rect.maxGz + 1) * 0.5;
+  const topY = Math.max(baseElevation, rect.y);
+  const isErase = rect.mode === 'erase';
+
+  return (
+    <group position={[cx, 0, cz]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, topY + 0.032, 0]} raycast={() => null}>
+        <planeGeometry args={[w, d]} />
+        <meshBasicMaterial
+          color={isErase ? '#ef4444' : '#f59e0b'}
+          transparent
+          opacity={isErase ? 0.3 : 0.26}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh position={[0, topY + 0.04, 0]} raycast={() => null}>
+        <boxGeometry args={[w, 0.08, d]} />
+        <meshBasicMaterial color={isErase ? '#f87171' : '#fbbf24'} wireframe transparent opacity={0.95} />
+      </mesh>
+    </group>
   );
 }
 
@@ -1601,28 +2021,51 @@ function GroundBrushGhost({
   brushSize,
   brushTool,
   brushConfig,
+  surfaceY,
 }: {
   cell: [number, number];
   brushSize: BrushSize;
   brushTool: BrushTool;
   brushConfig: GroundConfig;
+  surfaceY: number;
 }) {
   const fillColor = useMemo(() => {
     if (brushTool === 'erase') return '#dc2626';
+    if (brushTool === 'select') return '#94a3b8';
+    if (brushTool === 'enclosure') return '#f59e0b';
     return new THREE.Color(brushConfig.color).multiplyScalar(brushConfig.brightness).getStyle();
   }, [brushTool, brushConfig]);
 
-  const borderColor = brushTool === 'erase' ? '#f87171' : '#fbbf24';
+  const effectiveSize = brushTool === 'enclosure' || brushTool === 'select' || brushTool === 'erase' ? 1 : brushSize;
+  const borderColor =
+    brushTool === 'erase'
+      ? '#f87171'
+      : brushTool === 'select'
+        ? '#e5e7eb'
+        : '#fbbf24';
+  const moundH = brushTool === 'paint' ? brushConfig.elevation ?? 0 : 0;
+  const previewTopY = Math.max(surfaceY, moundH);
 
   return (
-    <group position={[cell[0] + 0.5, 0.022, cell[1] + 0.5]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[brushSize, brushSize]} />
-        <meshBasicMaterial color={fillColor} transparent opacity={brushTool === 'erase' ? 0.28 : 0.42} depthWrite={false} />
+    <group position={[cell[0] + 0.5, 0.024, cell[1] + 0.5]}>
+      {moundH > 0.02 && (
+        <mesh position={[0, moundH * 0.5, 0]}>
+          <boxGeometry args={[effectiveSize, moundH, effectiveSize]} />
+          <meshBasicMaterial color={borderColor} wireframe transparent opacity={0.45} />
+        </mesh>
+      )}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, previewTopY, 0]}>
+        <planeGeometry args={[effectiveSize, effectiveSize]} />
+        <meshBasicMaterial
+          color={fillColor}
+          transparent
+          opacity={brushTool === 'erase' ? 0.28 : brushTool === 'select' ? 0.2 : brushTool === 'enclosure' ? 0.3 : 0.42}
+          depthWrite={false}
+        />
       </mesh>
-      <mesh position={[0, 0.015, 0]}>
-        <boxGeometry args={[brushSize, 0.03, brushSize]} />
-        <meshBasicMaterial color={borderColor} wireframe transparent opacity={0.9} />
+      <mesh position={[0, previewTopY + 0.015, 0]}>
+        <boxGeometry args={[effectiveSize, 0.03, effectiveSize]} />
+        <meshBasicMaterial color={borderColor} wireframe transparent opacity={0.92} />
       </mesh>
     </group>
   );
@@ -2305,6 +2748,57 @@ function PlacementGhost({
           <>
             <mesh geometry={geos.umatsunagiIshi.stoneBase} material={ghostMat} />
             <mesh geometry={geos.umatsunagiIshi.stonePillar} material={wireMat} />
+          </>
+        );
+      case 'sanmon':
+        return (
+          <>
+            <mesh geometry={geos.sanmon.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.sanmon.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.sanmon.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'shoro':
+        return (
+          <>
+            <mesh geometry={geos.shoro.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.shoro.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.shoro.bellBronze} material={ghostMat} />
+            <mesh geometry={geos.shoro.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'bousan':
+        return (
+          <>
+            <mesh geometry={geos.bousan.koromo} material={ghostMat} />
+            <mesh geometry={geos.bousan.kesa} material={wireMat} />
+            <mesh geometry={geos.bousan.staffWood} material={wireMat} />
+          </>
+        );
+      case 'kashi':
+        return (
+          <>
+            <mesh geometry={geos.kashi.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.kashi.woodPilings} material={wireMat} />
+            <mesh geometry={geos.kashi.deckPlanks} material={ghostMat} />
+            <mesh geometry={geos.kashi.strawBales} material={wireMat} />
+          </>
+        );
+      case 'watashiba':
+        return (
+          <>
+            <mesh geometry={geos.watashiba.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.watashiba.cedarFrame} material={ghostMat} />
+            <mesh geometry={geos.watashiba.deckPlanks} material={ghostMat} />
+            <mesh geometry={geos.watashiba.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'funayado':
+        return (
+          <>
+            <mesh geometry={geos.funayado.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.funayado.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.funayado.kawaraRoof} material={wireMat} />
           </>
         );
     }
@@ -4962,7 +5456,7 @@ function Tera({ position, rotation, scale, isDragging, isSelected, onPointerDown
       <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
       {isLit && (
         <pointLight
-          position={[0, 1.95, 1.75]}
+          position={[0, 3.15, 1.0]}
           color="#ffbe66"
           intensity={timeOfDay === 'night' ? 2.4 : 1.0}
           distance={9}
@@ -4970,8 +5464,8 @@ function Tera({ position, rotation, scale, isDragging, isSelected, onPointerDown
         />
       )}
       {(isDragging || (interactive && hovered) || isSelected) && (
-        <mesh position={[0, 2.1, 0.2]}>
-          <boxGeometry args={[6.15, 4.25, 5.65]} />
+        <mesh position={[0, 2.75, 0.45]}>
+          <boxGeometry args={[6.85, 5.55, 8.1]} />
           <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
         </mesh>
       )}
@@ -5217,6 +5711,254 @@ function UmatsunagiIshi({ position, rotation, scale, isDragging, isSelected, onP
   );
 }
 
+// 82. 寺の山門（二重屋根楼門・中央通り抜け可能・大提灯夜間点灯）
+function Sanmon({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().sanmon, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiWalls} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0, 2.0, 1.05]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.4 : 1.0}
+          distance={8}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 2.48, 0]}>
+          <boxGeometry args={[5.8, 5.05, 3.55]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 83. 寺の鐘・鐘楼（石基壇＋四本転び柱＋梵鐘＋撞木・僧侶接近時に鐘撞き動作）
+function Shoro({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive, animRefCallback }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().shoro, []);
+  const shumokuGroupRef = useRef<THREE.Group | null>(null);
+  const bellGroupRef = useRef<THREE.Group | null>(null);
+
+  useEffect(() => {
+    if (!animRefCallback) return;
+    animRefCallback({ shumoku: shumokuGroupRef.current, bell: bellGroupRef.current });
+    return () => animRefCallback(null);
+  }, [animRefCallback]);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <group position={[0, 2.32, 0]} ref={bellGroupRef}>
+        <mesh position={[0, -2.32, 0]} geometry={geos.bellBronze} material={mats.ironDark} castShadow receiveShadow />
+      </group>
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      <group position={[0, 2.5, 0.82]} ref={shumokuGroupRef}>
+        <mesh position={[0, -2.5, -0.82]} geometry={geos.shumoku} material={mats.plank} castShadow receiveShadow />
+        <mesh position={[0, -2.5, -0.82]} geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      </group>
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 2.02, 0.1]}>
+          <boxGeometry args={[3.3, 4.1, 3.45]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 84. 坊さん（墨染めの法衣・金襴袈裟・剃髪・錫杖・数珠）
+function Bousan({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().bousan, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.koromo} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.kesa} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.staffWood} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.beads} material={mats.lacquerBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.9, 0.04]}>
+          <boxGeometry args={[0.8, 1.82, 0.65]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 85. 河岸（石垣護岸＋木製荷揚げ桟橋＋舫い杭＋米俵荷積み＋常夜灯）
+function Kashi({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().kashi, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodPilings} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.deckPlanks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.strawBales} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.ironRings} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[1.74, 1.56, -1.04]}
+          color="#ffba5a"
+          intensity={timeOfDay === 'night' ? 2.4 : 1.0}
+          distance={7.5}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.96, 0]}>
+          <boxGeometry args={[4.5, 2.02, 3.3]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 86. 渡し場（渡し舟発着木桟橋＋待合庇・腰掛けベンチ＋渡し賃立札＋常夜灯）
+function Watashiba({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().watashiba, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarFrame} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.deckPlanks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiSign} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.clothCrimson} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[1.18, 1.5, -0.05]}
+          color="#ffba5a"
+          intensity={timeOfDay === 'night' ? 2.2 : 0.95}
+          distance={7}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.24, 0.04]}>
+          <boxGeometry args={[3.55, 2.52, 3.85]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 87. 船宿（川端二階建て木造船宿＋藍暖簾＋二階座敷障子＆高欄＋赤提灯＋艪・竿掛け）
+function Funayado({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().funayado, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiWalls} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.deckPlanks} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.norenIndigo} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.clothCrimson} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.redLanternGlow} material={isLit ? mats.redLanternNight : mats.redLanternDay} />
+      {isLit && (
+        <pointLight
+          position={[0, 1.62, 1.65]}
+          color="#ff8a4c"
+          intensity={timeOfDay === 'night' ? 2.6 : 1.1}
+          distance={8}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 2.04, -0.05]}>
+          <boxGeometry args={[4.9, 4.12, 3.85]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   samuraiHat: 1.93,
   samuraiChonmage: 1.85,
@@ -5251,6 +5993,7 @@ const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   obugyosama: 1.76,
   kunoichi: 1.68,
   mago: 1.9,
+  bousan: 1.74,
 };
 
 function ActorHeadMarker({ headTopY }: { headTopY: number }) {
@@ -6249,6 +6992,9 @@ function ShowcaseSimulationController({
   objects,
   actorGroupRefs,
   actorBodyRefs,
+  shoroAnimRefs,
+  bgmEnabled,
+  bgmVolume,
   detectHeightRef,
   actorIdSet,
 }: {
@@ -6258,10 +7004,14 @@ function ShowcaseSimulationController({
   objects: GardenObject[];
   actorGroupRefs: React.MutableRefObject<Map<string, THREE.Group>>;
   actorBodyRefs: React.MutableRefObject<Map<string, THREE.Group>>;
+  shoroAnimRefs: React.MutableRefObject<Map<string, { shumoku: THREE.Group | null; bell: THREE.Group | null }>>;
+  bgmEnabled: boolean;
+  bgmVolume: number;
   detectHeightRef: React.MutableRefObject<(x: number, z: number, excludeIds: Set<string>, preferRoof?: boolean) => number>;
   actorIdSet: Set<string>;
 }) {
   const runtimeRef = useRef<Map<string, ActorRuntimeState>>(new Map());
+  const shoroBellStateRef = useRef<Map<string, { timer: number; struck: boolean }>>(new Map());
   const prevResetRef = useRef<number>(resetTick);
   const prevModeRef = useRef<StudioMode>(studioMode);
 
@@ -6462,6 +7212,116 @@ function ShowcaseSimulationController({
           body.rotation.x = THREE.MathUtils.damp(body.rotation.x, 0, 12, dt);
         }
       }
+    }
+
+    // 僧侶（bousan）が寺の鐘（shoro）付近にいる場合、撞木を引いて鐘を撞く連動演出
+    const shoroStateMap = shoroBellStateRef.current;
+    const activeShoroIds = new Set<string>();
+    for (const obj of objects) {
+      if (obj.type !== 'shoro') continue;
+      activeShoroIds.add(obj.id);
+      const anim = shoroAnimRefs.current.get(obj.id);
+      if (!anim) continue;
+
+      if (!motionPlaying) {
+        if (anim.shumoku) anim.shumoku.rotation.x = THREE.MathUtils.damp(anim.shumoku.rotation.x, 0, 10, dt);
+        if (anim.bell) {
+          anim.bell.rotation.z = THREE.MathUtils.damp(anim.bell.rotation.z, 0, 10, dt);
+          anim.bell.rotation.x = THREE.MathUtils.damp(anim.bell.rotation.x, 0, 10, dt);
+        }
+        continue;
+      }
+
+      const s = obj.scale || 1;
+      const sx = obj.position[0];
+      const sy = obj.position[1];
+      const sz = obj.position[2];
+      let nearestBousan: { id: string; rt: ActorRuntimeState; obj: GardenObject } | null = null;
+      let bestDist = 3.2 * s;
+      for (const candidate of objects) {
+        if (candidate.type !== 'bousan') continue;
+        const crt = rtMap.get(candidate.id);
+        if (!crt) continue;
+        if (Math.abs(crt.y - sy) > 1.45 * s) continue;
+        const d = Math.hypot(crt.x - sx, crt.z - sz);
+        if (d <= bestDist) {
+          bestDist = d;
+          nearestBousan = { id: candidate.id, rt: crt, obj: candidate };
+        }
+      }
+
+      let state = shoroStateMap.get(obj.id);
+      if (!state) {
+        state = { timer: 0, struck: false };
+        shoroStateMap.set(obj.id, state);
+      }
+
+      if (!nearestBousan) {
+        state.timer = 0;
+        state.struck = false;
+        if (anim.shumoku) anim.shumoku.rotation.x = THREE.MathUtils.damp(anim.shumoku.rotation.x, 0, 8, dt);
+        if (anim.bell) {
+          anim.bell.rotation.z = THREE.MathUtils.damp(anim.bell.rotation.z, 0, 8, dt);
+          anim.bell.rotation.x = THREE.MathUtils.damp(anim.bell.rotation.x, 0, 8, dt);
+        }
+        continue;
+      }
+
+      // 静止配置中の僧侶は鐘の方を向いて鐘撞きの姿勢をとる
+      if (!nearestBousan.rt.moving && (!nearestBousan.obj.motion || nearestBousan.obj.motion.kind === 'none')) {
+        const grp = actorGroupRefs.current.get(nearestBousan.id);
+        const targetYaw = Math.atan2(sx - nearestBousan.rt.x, sz - nearestBousan.rt.z);
+        const yawDiff = wrapAngleRad(targetYaw - nearestBousan.rt.yaw);
+        nearestBousan.rt.yaw = wrapAngleRad(nearestBousan.rt.yaw + yawDiff * (1 - Math.exp(-6.0 * dt)));
+        if (grp) grp.rotation.y = nearestBousan.rt.yaw;
+      }
+
+      state.timer += dt;
+      if (state.timer >= 6.8) {
+        state.timer %= 6.8;
+        state.struck = false;
+      }
+
+      const t = state.timer;
+      let shumokuAngle = 0;
+      let bellVib = 0;
+      let monkLean = 0;
+
+      if (t < 0.65) {
+        const p = t / 0.65;
+        const ease = p * p * (3 - 2 * p);
+        shumokuAngle = 0.16 * ease;
+        monkLean = -0.06 * ease;
+      } else if (t < 0.9) {
+        const p = (t - 0.65) / 0.25;
+        shumokuAngle = 0.16 - 0.26 * (p * p);
+        monkLean = -0.06 + 0.14 * p;
+      } else {
+        if (!state.struck) {
+          state.struck = true;
+          playTempleBellChime(bgmEnabled ? Math.max(0.28, bgmVolume * 0.8) : 0.35);
+        }
+        const elapsed = t - 0.9;
+        if (elapsed < 2.2) {
+          shumokuAngle = -0.1 * Math.exp(-3.6 * elapsed) * Math.cos(5.8 * elapsed);
+          bellVib = Math.sin(18 * elapsed) * Math.exp(-2.1 * elapsed) * 0.014;
+          monkLean = 0.08 * Math.exp(-3.2 * elapsed);
+        }
+      }
+
+      if (anim.shumoku) anim.shumoku.rotation.x = shumokuAngle;
+      if (anim.bell) {
+        anim.bell.rotation.x = bellVib;
+        anim.bell.rotation.z = bellVib * 0.55;
+      }
+      if (!nearestBousan.rt.moving && Math.abs(monkLean) > 0.001) {
+        const monkBody = actorBodyRefs.current.get(nearestBousan.id);
+        if (monkBody) monkBody.rotation.x = monkLean;
+      }
+    }
+
+    for (const key of shoroStateMap.keys()) {
+      if (!activeShoroIds.has(key)) shoroStateMap.delete(key);
     }
   });
 
@@ -7038,7 +7898,8 @@ function sanitizeGroundConfig(raw: unknown, fallback: GroundConfig = DEFAULT_GRO
       ? obj.color.toLowerCase()
       : fallback.color;
   const brightness = clampNum(obj.brightness, 0.3, 1.6, fallback.brightness);
-  return { texture, color, brightness };
+  const elevation = clampNum(obj.elevation, 0, 4.0, fallback.elevation ?? 0);
+  return { texture, color, brightness, elevation };
 }
 
 function sanitizeGroundTiles(raw: unknown): Record<string, GroundTile> {
@@ -7429,6 +8290,220 @@ function loadInitialBackdropTone(): number {
   return DEFAULT_BACKDROP_TONE;
 }
 
+interface WallSegment2D {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function makeWallSegment2D(ax: number, az: number, bx: number, bz: number): WallSegment2D {
+  return {
+    ax,
+    az,
+    bx,
+    bz,
+    minX: Math.min(ax, bx),
+    maxX: Math.max(ax, bx),
+    minZ: Math.min(az, bz),
+    maxZ: Math.max(az, bz),
+  };
+}
+
+function segmentsIntersect2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number
+): boolean {
+  const eps = 1e-6;
+  if (
+    Math.max(ax, bx) < Math.min(cx, dx) - eps ||
+    Math.min(ax, bx) > Math.max(cx, dx) + eps ||
+    Math.max(az, bz) < Math.min(cz, dz) - eps ||
+    Math.min(az, bz) > Math.max(cz, dz) + eps
+  ) {
+    return false;
+  }
+  const orient = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+    (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+  const o1 = orient(ax, az, bx, bz, cx, cz);
+  const o2 = orient(ax, az, bx, bz, dx, dz);
+  const o3 = orient(cx, cz, dx, dz, ax, az);
+  const o4 = orient(cx, cz, dx, dz, bx, bz);
+
+  if ((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) {
+    if ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps)) return true;
+  }
+  const onSegment = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+    rx >= Math.min(px, qx) - eps &&
+    rx <= Math.max(px, qx) + eps &&
+    rz >= Math.min(pz, qz) - eps &&
+    rz <= Math.max(pz, qz) + eps;
+
+  if (Math.abs(o1) <= eps && onSegment(ax, az, bx, bz, cx, cz)) return true;
+  if (Math.abs(o2) <= eps && onSegment(ax, az, bx, bz, dx, dz)) return true;
+  if (Math.abs(o3) <= eps && onSegment(cx, cz, dx, dz, ax, az)) return true;
+  if (Math.abs(o4) <= eps && onSegment(cx, cz, dx, dz, bx, bz)) return true;
+  return false;
+}
+
+function extractEnclosureWallSegments(objects: GardenObject[]): WallSegment2D[] {
+  const segs: WallSegment2D[] = [];
+  const pushBox = (cx: number, cz: number, ux: number, uz: number, vx: number, vz: number, halfW: number, halfD: number) => {
+    const p0x = cx - ux * halfW - vx * halfD;
+    const p0z = cz - uz * halfW - vz * halfD;
+    const p1x = cx + ux * halfW - vx * halfD;
+    const p1z = cz + uz * halfW - vz * halfD;
+    const p2x = cx + ux * halfW + vx * halfD;
+    const p2z = cz + uz * halfW + vz * halfD;
+    const p3x = cx - ux * halfW + vx * halfD;
+    const p3z = cz - uz * halfW + vz * halfD;
+    segs.push(
+      makeWallSegment2D(p0x, p0z, p1x, p1z),
+      makeWallSegment2D(p1x, p1z, p2x, p2z),
+      makeWallSegment2D(p2x, p2z, p3x, p3z),
+      makeWallSegment2D(p3x, p3z, p0x, p0z)
+    );
+  };
+
+  for (const o of objects) {
+    const s = o.scale || 1.0;
+    const rotY = o.rotation[1];
+    const ux = Math.cos(rotY);
+    const uz = -Math.sin(rotY);
+    const vx = Math.sin(rotY);
+    const vz = Math.cos(rotY);
+    const cx = o.position[0];
+    const cz = o.position[2];
+
+    if (o.type === 'namakoWall') {
+      const halfL = getNamakoLength(o) * s * 0.5 + 0.48 * s;
+      segs.push(makeWallSegment2D(cx - ux * halfL, cz - uz * halfL, cx + ux * halfL, cz + uz * halfL));
+    } else if (o.type === 'bambooFence') {
+      const halfL = 1.2 * s + 0.35 * s;
+      segs.push(makeWallSegment2D(cx - ux * halfL, cz - uz * halfL, cx + ux * halfL, cz + uz * halfL));
+    } else if (o.type === 'kidoGate') {
+      const halfL = 1.6 * s + 0.42 * s;
+      segs.push(makeWallSegment2D(cx - ux * halfL, cz - uz * halfL, cx + ux * halfL, cz + uz * halfL));
+    } else if (o.type === 'sanmon') {
+      const halfL = 2.75 * s + 0.42 * s;
+      segs.push(makeWallSegment2D(cx - ux * halfL, cz - uz * halfL, cx + ux * halfL, cz + uz * halfL));
+    } else if (o.type === 'bukeYashiki') {
+      const halfW = (getBukeYashikiLength(o) * 0.5 - 0.1) * s;
+      const halfD = 1.75 * s;
+      pushBox(cx - vx * (0.15 * s), cz - vz * (0.15 * s), ux, uz, vx, vz, halfW, halfD);
+    } else if (o.type === 'nagaya') {
+      pushBox(cx, cz, ux, uz, vx, vz, 2.6 * s, 1.15 * s);
+    } else if (o.type === 'banya') {
+      pushBox(cx, cz, ux, uz, vx, vz, 1.35 * s, 1.05 * s);
+    } else if (o.type === 'shoka') {
+      pushBox(cx, cz, ux, uz, vx, vz, 1.65 * s, 1.2 * s);
+    } else if (o.type === 'izakaya') {
+      pushBox(cx, cz, ux, uz, vx, vz, 1.85 * s, 1.3 * s);
+    } else if (o.type === 'tenshukaku') {
+      pushBox(cx, cz, ux, uz, vx, vz, 2.7 * s, 2.5 * s);
+    } else if (o.type === 'bugyosho') {
+      pushBox(cx - vx * (0.9 * s), cz - vz * (0.9 * s), ux, uz, vx, vz, 2.8 * s, 1.5 * s);
+    } else if (o.type === 'tera') {
+      pushBox(cx - vx * (0.4 * s), cz - vz * (0.4 * s), ux, uz, vx, vz, 3.1 * s, 2.7 * s);
+    } else if (o.type === 'hatago') {
+      pushBox(cx, cz, ux, uz, vx, vz, 2.2 * s, 1.6 * s);
+    } else if (o.type === 'funayado') {
+      pushBox(cx - vx * (0.2 * s), cz - vz * (0.2 * s), ux, uz, vx, vz, 2.15 * s, 1.45 * s);
+    }
+  }
+  return segs;
+}
+
+function floodFillInsideWalls(
+  seeds: [number, number][],
+  wallSegments: WallSegment2D[]
+): { keys: string[]; enclosed: boolean } {
+  if (seeds.length === 0 || wallSegments.length === 0) {
+    return { keys: [], enclosed: false };
+  }
+
+  const visited = new Set<string>();
+  const queue: [number, number][] = [];
+  let reachedBoundary = false;
+
+  for (const [sx, sz] of seeds) {
+    if (sx < SITE_TILE_MIN || sx > SITE_TILE_MAX || sz < SITE_TILE_MIN || sz > SITE_TILE_MAX) {
+      return { keys: [], enclosed: false };
+    }
+    const key = `${sx},${sz}`;
+    if (!visited.has(key)) {
+      visited.add(key);
+      queue.push([sx, sz]);
+    }
+  }
+
+  const isEdgeBlocked = (cx: number, cz: number, nx: number, nz: number): boolean => {
+    const px = cx + 0.5;
+    const pz = cz + 0.5;
+    const qx = nx + 0.5;
+    const qz = nz + 0.5;
+    const minX = Math.min(px, qx) - 0.01;
+    const maxX = Math.max(px, qx) + 0.01;
+    const minZ = Math.min(pz, qz) - 0.01;
+    const maxZ = Math.max(pz, qz) + 0.01;
+
+    for (let i = 0; i < wallSegments.length; i++) {
+      const seg = wallSegments[i];
+      if (seg.maxX < minX || seg.minX > maxX || seg.maxZ < minZ || seg.minZ > maxZ) continue;
+      if (segmentsIntersect2D(px, pz, qx, qz, seg.ax, seg.az, seg.bx, seg.bz)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  let head = 0;
+  while (head < queue.length) {
+    const [cx, cz] = queue[head++];
+    if (cx === SITE_TILE_MIN || cx === SITE_TILE_MAX || cz === SITE_TILE_MIN || cz === SITE_TILE_MAX) {
+      reachedBoundary = true;
+      break;
+    }
+
+    const dirs: [number, number][] = [
+      [cx + 1, cz],
+      [cx - 1, cz],
+      [cx, cz + 1],
+      [cx, cz - 1],
+    ];
+
+    for (let d = 0; d < 4; d++) {
+      const nx = dirs[d][0];
+      const nz = dirs[d][1];
+      if (nx < SITE_TILE_MIN || nx > SITE_TILE_MAX || nz < SITE_TILE_MIN || nz > SITE_TILE_MAX) {
+        reachedBoundary = true;
+        break;
+      }
+      const nKey = `${nx},${nz}`;
+      if (visited.has(nKey)) continue;
+      if (isEdgeBlocked(cx, cz, nx, nz)) continue;
+      visited.add(nKey);
+      queue.push([nx, nz]);
+    }
+    if (reachedBoundary) break;
+  }
+
+  if (reachedBoundary) {
+    return { keys: [], enclosed: false };
+  }
+  return { keys: Array.from(visited), enclosed: true };
+}
+
 function applyGroundBrushAt(
   gx: number,
   gz: number,
@@ -7437,6 +8512,7 @@ function applyGroundBrushAt(
   brushConfig: GroundConfig,
   prevTiles: Record<string, GroundTile>
 ): Record<string, GroundTile> {
+  if (brushTool === 'select' || brushTool === 'enclosure') return prevTiles;
   const radius = Math.floor(brushSize / 2);
   let nextTiles: Record<string, GroundTile> | null = null;
 
@@ -7458,7 +8534,8 @@ function applyGroundBrushAt(
           !existing ||
           existing.texture !== brushConfig.texture ||
           existing.color !== brushConfig.color ||
-          Math.abs(existing.brightness - brushConfig.brightness) > 0.001
+          Math.abs(existing.brightness - brushConfig.brightness) > 0.001 ||
+          Math.abs((existing.elevation ?? 0) - (brushConfig.elevation ?? 0)) > 0.001
         ) {
           if (!nextTiles) nextTiles = { ...prevTiles };
           nextTiles[key] = { ...brushConfig };
@@ -7502,6 +8579,19 @@ export default function App() {
   const [brushSize, setBrushSize] = useState<BrushSize>(1);
   const [brushConfig, setBrushConfig] = useState<GroundConfig>({ ...DEFAULT_BRUSH_CONFIG });
   const [hoverCell, setHoverCell] = useState<[number, number] | null>(null);
+  const [selectedTileKeys, setSelectedTileKeys] = useState<string[]>([]);
+  const selectedTileKeySet = useMemo(() => new Set(selectedTileKeys), [selectedTileKeys]);
+  const [groundRectBox, setGroundRectBox] = useState<{
+    minGx: number;
+    maxGx: number;
+    minGz: number;
+    maxGz: number;
+    y: number;
+    mode: 'select' | 'erase';
+  } | null>(null);
+  const [isDraggingTiles, setIsDraggingTiles] = useState<boolean>(false);
+  const [isCopyingTiles, setIsCopyingTiles] = useState<boolean>(false);
+  const [enclosureNotice, setEnclosureNotice] = useState<'notEnclosed' | null>(null);
 
   const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
   const [autoHeightSnap, setAutoHeightSnap] = useState<boolean>(true);
@@ -7665,6 +8755,19 @@ export default function App() {
   const sceneObjectsGroupRef = useRef<THREE.Group | null>(null);
   const actorGroupRefs = useRef<Map<string, THREE.Group>>(new Map());
   const actorBodyRefs = useRef<Map<string, THREE.Group>>(new Map());
+  const shoroAnimRefs = useRef<Map<string, { shumoku: THREE.Group | null; bell: THREE.Group | null }>>(new Map());
+  const shoroCallbackCacheRef = useRef<Map<string, (refs: { shumoku: THREE.Group | null; bell: THREE.Group | null } | null) => void>>(new Map());
+  const getShoroAnimCallback = useCallback((id: string) => {
+    let cb = shoroCallbackCacheRef.current.get(id);
+    if (!cb) {
+      cb = (refs) => {
+        if (refs) shoroAnimRefs.current.set(id, refs);
+        else shoroAnimRefs.current.delete(id);
+      };
+      shoroCallbackCacheRef.current.set(id, cb);
+    }
+    return cb;
+  }, []);
   const cameraRef = useRef<THREE.Camera | null>(null);
   const pendingCameraGoalRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
   const snapCameraGoalRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
@@ -7696,6 +8799,47 @@ export default function App() {
   const gestureSnapshotRef = useRef<SceneSnapshot | null>(null);
   const pointerDownScreenRef = useRef<{ x: number; y: number } | null>(null);
   const isPaintingGroundRef = useRef<boolean>(false);
+  const isSelectingTilesRef = useRef<boolean>(false);
+  const selectTileModeRef = useRef<'add' | 'remove'>('add');
+  const tileDragRef = useRef<{
+    snapshot: SceneSnapshot;
+    origTiles: Record<string, GroundTile>;
+    movingItems: { gx: number; gz: number; tile: GroundTile }[];
+    minDx: number;
+    maxDx: number;
+    minDz: number;
+    maxDz: number;
+    startClientX: number;
+    startClientY: number;
+    activated: boolean;
+    startGroundX: number;
+    startGroundZ: number;
+    dragPlane: THREE.Plane;
+    shiftKeyAtStart: boolean;
+    clickGx: number;
+    clickGz: number;
+    lastDx: number;
+    lastDz: number;
+    lastIsCopy: boolean;
+  } | null>(null);
+  const tileRayHitVec = useMemo(() => new THREE.Vector3(), []);
+  const groundRectRef = useRef<{
+    startGx: number;
+    startGz: number;
+    curGx: number;
+    curGz: number;
+    planeY: number;
+    mode: 'select' | 'erase';
+    shiftKey: boolean;
+    baseSelected: string[];
+    startClientX: number;
+    startClientY: number;
+    activated: boolean;
+  } | null>(null);
+  const groundRectRaycaster = useMemo(() => new THREE.Raycaster(), []);
+  const groundRectNdc = useMemo(() => new THREE.Vector2(), []);
+  const groundRectHit = useMemo(() => new THREE.Vector3(), []);
+  const groundRectPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), []);
   const marqueeShiftRef = useRef<boolean>(false);
   const marqueeRef = useRef<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
   const pendingDragRef = useRef<{
@@ -8232,6 +9376,7 @@ export default function App() {
   const currentEnv = envSettings[timeOfDay];
   const groundMaterials = useMemo(() => getGroundMaterials(), []);
   const groundMaterial = groundMaterials[groundConfig.texture].baseMaterial;
+  const baseGroundY = groundConfig.elevation ?? 0;
   const backdropHex = useMemo(() => monotoneToneToHex(backdropTone), [backdropTone]);
 
   // 地面全体の色調と明るさをマテリアルへ反映
@@ -9186,16 +10331,28 @@ export default function App() {
     setDraggingGuideId(null);
   }, []);
 
+  const hoverOverSelectedTile = Boolean(
+    groundPaintMode &&
+      brushTool === 'select' &&
+      hoverCell &&
+      selectedTileKeySet.has(`${hoverCell[0]},${hoverCell[1]}`) &&
+      Boolean(groundTiles[`${hoverCell[0]},${hoverCell[1]}`])
+  );
+
   // カーソル表示制御
   useEffect(() => {
-    if (draggingId || draggingGuideId) {
+    if (isCopyingTiles) {
+      document.body.style.cursor = 'copy';
+    } else if (draggingId || draggingGuideId || isDraggingTiles) {
       document.body.style.cursor = 'grabbing';
+    } else if (hoverOverSelectedTile) {
+      document.body.style.cursor = 'grab';
     } else if (placingType || placingGuideKind || groundPaintMode || boxSelectMode) {
       document.body.style.cursor = 'crosshair';
     } else {
       document.body.style.cursor = 'auto';
     }
-  }, [draggingId, draggingGuideId, placingType, placingGuideKind, groundPaintMode, boxSelectMode]);
+  }, [draggingId, draggingGuideId, isDraggingTiles, isCopyingTiles, hoverOverSelectedTile, placingType, placingGuideKind, groundPaintMode, boxSelectMode]);
 
   // ドラッグ・ブラシストローク終了時の履歴コミット（通常時は左クリック完了で自動解除）
   const finishDragGesture = useCallback(
@@ -9235,6 +10392,16 @@ export default function App() {
 
   useEffect(() => {
     const onWindowPointerUp = (e: PointerEvent) => {
+      isSelectingTilesRef.current = false;
+      if (tileDragRef.current) {
+        const drag = tileDragRef.current;
+        tileDragRef.current = null;
+        setIsDraggingTiles(false);
+        setIsCopyingTiles(false);
+        if (drag.activated && (drag.lastDx !== 0 || drag.lastDz !== 0)) {
+          dispatchHistory({ type: 'COMMIT_SNAPSHOT', snapshot: drag.snapshot });
+        }
+      }
       if (pendingGuideDragRef.current || draggingGuideId || holdingGuide) {
         finishGuideDragGesture();
       }
@@ -9320,20 +10487,139 @@ export default function App() {
     };
   }, [marqueeBox !== null, completeMarqueeBox]);
 
+  // 地面・盛土の四角範囲ドラッグ選択（ウィンドウ追跡）
+  useEffect(() => {
+    if (!groundRectBox) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = groundRectRef.current;
+      const vp = viewportRef.current;
+      const cam = cameraRef.current;
+      if (!drag || !vp || !cam) return;
+
+      const rect = vp.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      groundRectNdc.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      groundRectRaycaster.setFromCamera(groundRectNdc, cam);
+      groundRectPlane.set(THREE.Object3D.DEFAULT_UP, -drag.planeY);
+      if (!groundRectRaycaster.ray.intersectPlane(groundRectPlane, groundRectHit)) return;
+
+      const gx = Math.max(SITE_TILE_MIN, Math.min(SITE_TILE_MAX, Math.floor(groundRectHit.x)));
+      const gz = Math.max(SITE_TILE_MIN, Math.min(SITE_TILE_MAX, Math.floor(groundRectHit.z)));
+      if (!drag.activated && Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) >= 4) {
+        drag.activated = true;
+      }
+      if (gx === drag.curGx && gz === drag.curGz) return;
+      drag.curGx = gx;
+      drag.curGz = gz;
+      setHoverCell([gx, gz]);
+      setGroundRectBox({
+        minGx: Math.min(drag.startGx, gx),
+        maxGx: Math.max(drag.startGx, gx),
+        minGz: Math.min(drag.startGz, gz),
+        maxGz: Math.max(drag.startGz, gz),
+        y: drag.planeY,
+        mode: drag.mode,
+      });
+    };
+    const onUp = () => {
+      const drag = groundRectRef.current;
+      groundRectRef.current = null;
+      setGroundRectBox(null);
+      isSelectingTilesRef.current = false;
+      if (!drag) return;
+
+      const minGx = Math.min(drag.startGx, drag.curGx);
+      const maxGx = Math.max(drag.startGx, drag.curGx);
+      const minGz = Math.min(drag.startGz, drag.curGz);
+      const maxGz = Math.max(drag.startGz, drag.curGz);
+
+      if (drag.mode === 'erase') {
+        const nextTiles = { ...present.groundTiles };
+        const erasedSet = new Set<string>();
+        let deleted = false;
+        for (let tx = minGx; tx <= maxGx; tx++) {
+          for (let tz = minGz; tz <= maxGz; tz++) {
+            const key = `${tx},${tz}`;
+            if (nextTiles[key]) {
+              delete nextTiles[key];
+              erasedSet.add(key);
+              deleted = true;
+            }
+          }
+        }
+        if (deleted) {
+          dispatchHistory({
+            type: 'COMMIT',
+            next: { ...present, groundTiles: nextTiles },
+          });
+          setSelectedTileKeys((prev) =>
+            prev.some((k) => erasedSet.has(k)) ? prev.filter((k) => !erasedSet.has(k)) : prev
+          );
+        }
+        return;
+      }
+
+      if (!drag.activated && minGx === maxGx && minGz === maxGz) {
+        const key = `${drag.startGx},${drag.startGz}`;
+        if (drag.shiftKey) {
+          setSelectedTileKeys((prev) =>
+            prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+          );
+        } else {
+          setSelectedTileKeys([key]);
+        }
+        return;
+      }
+
+      const rectKeys: string[] = [];
+      for (let tx = minGx; tx <= maxGx; tx++) {
+        for (let tz = minGz; tz <= maxGz; tz++) {
+          rectKeys.push(`${tx},${tz}`);
+        }
+      }
+      if (drag.shiftKey) {
+        setSelectedTileKeys(Array.from(new Set([...drag.baseSelected, ...rectKeys])));
+      } else {
+        setSelectedTileKeys(rectKeys);
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [groundRectBox !== null, groundRectNdc, groundRectRaycaster, groundRectPlane, groundRectHit, present]);
+
   // Undo / Redo / Delete / Lock 操作
   const handleUndo = useCallback(() => {
     pendingDragRef.current = null;
+    tileDragRef.current = null;
+    groundRectRef.current = null;
+    setGroundRectBox(null);
+    setIsDraggingTiles(false);
+    setIsCopyingTiles(false);
     setHoldingObject(false);
     setDraggingId(null);
     isPaintingGroundRef.current = false;
+    isSelectingTilesRef.current = false;
     dispatchHistory({ type: 'UNDO' });
   }, []);
 
   const handleRedo = useCallback(() => {
     pendingDragRef.current = null;
+    tileDragRef.current = null;
+    groundRectRef.current = null;
+    setGroundRectBox(null);
+    setIsDraggingTiles(false);
+    setIsCopyingTiles(false);
     setHoldingObject(false);
     setDraggingId(null);
     isPaintingGroundRef.current = false;
+    isSelectingTilesRef.current = false;
     dispatchHistory({ type: 'REDO' });
   }, []);
 
@@ -9694,6 +10980,11 @@ export default function App() {
         setHoverPoint(null);
         setGroundPaintMode(false);
         setHoverCell(null);
+        isSelectingTilesRef.current = false;
+        tileDragRef.current = null;
+        setIsDraggingTiles(false);
+        setIsCopyingTiles(false);
+        setSelectedTileKeys([]);
         setBoxSelectMode(false);
         setMarqueeBox(null);
         marqueeRef.current = null;
@@ -9824,16 +11115,18 @@ export default function App() {
     if (movableSet.size === 0) return;
     const nextObjects = objects.map((o) => {
       if (!movableSet.has(o.id)) return o;
-      const surfaceY = detectHeightRef.current(
-        o.position[0],
-        o.position[2],
-        movableSet,
-        ROOF_CLIMB_TYPES.has(o.type)
-      );
+      const surfaceY = AUTO_CLIMB_TYPES.has(o.type)
+        ? detectHeightRef.current(
+            o.position[0],
+            o.position[2],
+            movableSet,
+            ROOF_CLIMB_TYPES.has(o.type)
+          )
+        : getGroundSurfaceY(o.position[0], o.position[2], groundConfig, groundTiles);
       return { ...o, position: [o.position[0], surfaceY, o.position[2]] as [number, number, number] };
     });
     dispatchHistory({ type: 'COMMIT', next: { ...present, objects: nextObjects } });
-  }, [present, objects, selectedIdSet]);
+  }, [present, objects, selectedIdSet, groundConfig, groundTiles]);
 
   const rotateSelectedGroup = useCallback(
     (deltaDeg: number) => {
@@ -9901,10 +11194,11 @@ export default function App() {
       const snappedX = snapToGrid ? Math.round(clampedX * 2) / 2 : clampedX;
       const snappedZ = snapToGrid ? Math.round(clampedZ * 2) / 2 : clampedZ;
       const baseScale = type === 'hill' ? 1.5 : type === 'river' ? 1.2 : 1.0;
-      const detectedY =
-        autoHeightSnap && AUTO_CLIMB_TYPES.has(type)
+      const detectedY = autoHeightSnap
+        ? AUTO_CLIMB_TYPES.has(type)
           ? detectHeightRef.current(snappedX, snappedZ, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(type))
-          : 0;
+          : getGroundSurfaceY(snappedX, snappedZ, groundConfig, groundTiles)
+        : 0;
       const initialRotRad = (((placingRotDeg % 360) + 360) % 360) * (Math.PI / 180);
 
       const newObj: GardenObject = {
@@ -9925,7 +11219,7 @@ export default function App() {
       dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, newObj] } });
       setSelectedIds([newObj.id]);
     },
-    [present, objects, snapToGrid, autoHeightSnap, placingRotDeg]
+    [present, objects, snapToGrid, autoHeightSnap, placingRotDeg, groundConfig, groundTiles]
   );
 
   // 地面全体の設定変更（即時コミット）
@@ -9951,11 +11245,514 @@ export default function App() {
 
   const clearAllGroundTiles = useCallback(() => {
     if (groundTileCount === 0) return;
+    setSelectedTileKeys([]);
     dispatchHistory({
       type: 'COMMIT',
       next: { ...present, groundTiles: {} },
     });
   }, [present, groundTileCount]);
+
+  // 敷地グリッド範囲内のタイルをブラシ選択（未塗装の下地・塗装済みタイル・盛土いずれも選択可能）
+  const collectTileKeysInBrush = useCallback(
+    (gx: number, gz: number, size: BrushSize): string[] => {
+      const radius = Math.floor(size / 2);
+      const hits: string[] = [];
+      for (let dx = -radius; dx <= radius; dx++) {
+        for (let dz = -radius; dz <= radius; dz++) {
+          const tx = gx + dx;
+          const tz = gz + dz;
+          if (tx < SITE_TILE_MIN || tx > SITE_TILE_MAX || tz < SITE_TILE_MIN || tz > SITE_TILE_MAX) continue;
+          hits.push(`${tx},${tz}`);
+        }
+      }
+      return hits;
+    },
+    []
+  );
+
+  const startGroundRectSelect = useCallback(
+    (gx: number, gz: number, e: any, mode: 'select' | 'erase' = 'select') => {
+      setEnclosureNotice(null);
+      const planeY = e.point?.y ?? baseGroundY;
+      groundRectRef.current = {
+        startGx: gx,
+        startGz: gz,
+        curGx: gx,
+        curGz: gz,
+        planeY,
+        mode,
+        shiftKey: Boolean(e.shiftKey),
+        baseSelected: selectedTileKeys,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        activated: false,
+      };
+      setGroundRectBox({ minGx: gx, maxGx: gx, minGz: gz, maxGz: gz, y: planeY, mode });
+    },
+    [baseGroundY, selectedTileKeys]
+  );
+
+  const applyTileSelectionAt = useCallback(
+    (gx: number, gz: number, isPointerDown: boolean, shiftKey: boolean) => {
+      const hits = collectTileKeysInBrush(gx, gz, brushSize);
+      const centerKey = `${gx},${gz}`;
+      setEnclosureNotice(null);
+
+      if (isPointerDown) {
+        isSelectingTilesRef.current = true;
+        if (shiftKey) {
+          const shouldRemove =
+            hits.length > 0 &&
+            (selectedTileKeySet.has(centerKey) || hits.every((k) => selectedTileKeySet.has(k)));
+          selectTileModeRef.current = shouldRemove ? 'remove' : 'add';
+          if (hits.length > 0) {
+            const hitSet = new Set(hits);
+            setSelectedTileKeys((prev) =>
+              shouldRemove ? prev.filter((k) => !hitSet.has(k)) : Array.from(new Set([...prev, ...hits]))
+            );
+          }
+        } else {
+          selectTileModeRef.current = 'add';
+          setSelectedTileKeys(hits);
+        }
+        return;
+      }
+
+      if (!isSelectingTilesRef.current || hits.length === 0) return;
+      const hitSet = new Set(hits);
+      if (selectTileModeRef.current === 'remove') {
+        setSelectedTileKeys((prev) => prev.filter((k) => !hitSet.has(k)));
+      } else {
+        setSelectedTileKeys((prev) => {
+          let changed = false;
+          for (const k of hits) {
+            if (!prev.includes(k)) {
+              changed = true;
+              break;
+            }
+          }
+          return changed ? Array.from(new Set([...prev, ...hits])) : prev;
+        });
+      }
+    },
+    [brushSize, collectTileKeysInBrush, selectedTileKeySet]
+  );
+
+  const startTileMoveDrag = useCallback(
+    (gx: number, gz: number, e: any): boolean => {
+      if (selectedTileKeys.length === 0) return false;
+      const movingItems: { gx: number; gz: number; tile: GroundTile }[] = [];
+      let minGx = Infinity;
+      let maxGx = -Infinity;
+      let minGz = Infinity;
+      let maxGz = -Infinity;
+
+      for (const key of selectedTileKeys) {
+        const tile = groundTiles[key];
+        if (!tile) continue;
+        const sep = key.indexOf(',');
+        if (sep === -1) continue;
+        const cx = Number(key.slice(0, sep));
+        const cz = Number(key.slice(sep + 1));
+        if (!Number.isInteger(cx) || !Number.isInteger(cz)) continue;
+        movingItems.push({ gx: cx, gz: cz, tile });
+        if (cx < minGx) minGx = cx;
+        if (cx > maxGx) maxGx = cx;
+        if (cz < minGz) minGz = cz;
+        if (cz > maxGz) maxGz = cz;
+      }
+
+      if (movingItems.length === 0) return false;
+
+      const planeY = e.point?.y ?? baseGroundY;
+      tileDragRef.current = {
+        snapshot: present,
+        origTiles: groundTiles,
+        movingItems,
+        minDx: SITE_TILE_MIN - minGx,
+        maxDx: SITE_TILE_MAX - maxGx,
+        minDz: SITE_TILE_MIN - minGz,
+        maxDz: SITE_TILE_MAX - maxGz,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        activated: false,
+        startGroundX: e.point.x,
+        startGroundZ: e.point.z,
+        dragPlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY),
+        shiftKeyAtStart: Boolean(e.shiftKey),
+        clickGx: gx,
+        clickGz: gz,
+        lastDx: 0,
+        lastDz: 0,
+        lastIsCopy: Boolean(e.ctrlKey || e.metaKey),
+      };
+      return true;
+    },
+    [selectedTileKeys, groundTiles, present, baseGroundY]
+  );
+
+  const updateTileMoveDrag = useCallback(
+    (e: any): boolean => {
+      const drag = tileDragRef.current;
+      if (!drag) return false;
+
+      const isCopy = Boolean(e.ctrlKey || e.metaKey);
+
+      if (!drag.activated) {
+        const dist = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
+        if (dist < 4) return true;
+        drag.activated = true;
+        drag.lastIsCopy = isCopy;
+        setIsDraggingTiles(true);
+        setIsCopyingTiles(isCopy);
+      }
+
+      let hitX = e.point.x;
+      let hitZ = e.point.z;
+      if (e.ray && e.ray.intersectPlane(drag.dragPlane, tileRayHitVec)) {
+        hitX = tileRayHitVec.x;
+        hitZ = tileRayHitVec.z;
+      }
+
+      const rawDx = Math.round(hitX - drag.startGroundX);
+      const rawDz = Math.round(hitZ - drag.startGroundZ);
+      const dx = Math.max(drag.minDx, Math.min(drag.maxDx, rawDx));
+      const dz = Math.max(drag.minDz, Math.min(drag.maxDz, rawDz));
+
+      if (dx === drag.lastDx && dz === drag.lastDz && isCopy === drag.lastIsCopy) return true;
+      drag.lastDx = dx;
+      drag.lastDz = dz;
+      drag.lastIsCopy = isCopy;
+      setIsCopyingTiles(isCopy);
+
+      const nextTiles: Record<string, GroundTile> = { ...drag.origTiles };
+      if (!isCopy) {
+        for (const item of drag.movingItems) {
+          delete nextTiles[`${item.gx},${item.gz}`];
+        }
+      }
+      const nextSelected: string[] = [];
+      for (const item of drag.movingItems) {
+        const nx = item.gx + dx;
+        const nz = item.gz + dz;
+        const nk = `${nx},${nz}`;
+        nextTiles[nk] = { ...item.tile };
+        nextSelected.push(nk);
+      }
+
+      dispatchHistory({
+        type: 'TRANSIENT',
+        next: { ...present, groundTiles: nextTiles },
+      });
+      setSelectedTileKeys(nextSelected);
+      return true;
+    },
+    [present, tileRayHitVec]
+  );
+
+  const finishTileMoveDrag = useCallback((): boolean => {
+    const drag = tileDragRef.current;
+    if (!drag) return false;
+    tileDragRef.current = null;
+    setIsDraggingTiles(false);
+    setIsCopyingTiles(false);
+    if (!drag.activated) {
+      const clickedKey = `${drag.clickGx},${drag.clickGz}`;
+      if (drag.shiftKeyAtStart) {
+        setSelectedTileKeys((prev) =>
+          prev.includes(clickedKey) ? prev.filter((k) => k !== clickedKey) : [...prev, clickedKey]
+        );
+      } else {
+        setSelectedTileKeys([clickedKey]);
+      }
+      isSelectingTilesRef.current = false;
+    } else if (drag.lastDx !== 0 || drag.lastDz !== 0) {
+      dispatchHistory({ type: 'COMMIT_SNAPSHOT', snapshot: drag.snapshot });
+    }
+    return true;
+  }, []);
+
+  const selectConnectedGroundTiles = useCallback(() => {
+    if (selectedTileKeys.length === 0) return;
+    const seeds = selectedTileKeys.filter((k) => Boolean(groundTiles[k]));
+    if (seeds.length === 0) return;
+
+    const hasElevatedSeed = seeds.some((k) => (groundTiles[k].elevation ?? 0) > 0.005);
+    const seedTextures = new Set(seeds.map((k) => groundTiles[k].texture));
+    const visited = new Set<string>(seeds);
+    const queue: string[] = [...seeds];
+
+    while (queue.length > 0) {
+      const key = queue.shift()!;
+      const sep = key.indexOf(',');
+      if (sep === -1) continue;
+      const cx = Number(key.slice(0, sep));
+      const cz = Number(key.slice(sep + 1));
+      const neighbors: [number, number][] = [
+        [cx + 1, cz],
+        [cx - 1, cz],
+        [cx, cz + 1],
+        [cx, cz - 1],
+      ];
+      for (const [nx, nz] of neighbors) {
+        if (nx < SITE_TILE_MIN || nx > SITE_TILE_MAX || nz < SITE_TILE_MIN || nz > SITE_TILE_MAX) continue;
+        const nKey = `${nx},${nz}`;
+        if (visited.has(nKey)) continue;
+        const nTile = groundTiles[nKey];
+        if (!nTile) continue;
+        if (hasElevatedSeed) {
+          if ((nTile.elevation ?? 0) <= 0.005) continue;
+        } else {
+          if ((nTile.elevation ?? 0) > 0.005) continue;
+          if (seedTextures.size === 1 && !seedTextures.has(nTile.texture)) continue;
+        }
+        visited.add(nKey);
+        queue.push(nKey);
+      }
+    }
+
+    setSelectedTileKeys(Array.from(visited));
+  }, [selectedTileKeys, groundTiles]);
+
+  const selectEnclosedAreaAt = useCallback(
+    (gx: number, gz: number, shiftKey: boolean) => {
+      const wallSegs = extractEnclosureWallSegments(objects);
+      const res = floodFillInsideWalls([[gx, gz]], wallSegs);
+      if (!res.enclosed || res.keys.length === 0) {
+        setEnclosureNotice('notEnclosed');
+        return;
+      }
+      setEnclosureNotice(null);
+      const areaSet = new Set(res.keys);
+      const centerKey = `${gx},${gz}`;
+      if (shiftKey) {
+        const shouldRemove = selectedTileKeySet.has(centerKey);
+        setSelectedTileKeys((prev) =>
+          shouldRemove ? prev.filter((k) => !areaSet.has(k)) : Array.from(new Set([...prev, ...res.keys]))
+        );
+      } else {
+        setSelectedTileKeys(res.keys);
+      }
+    },
+    [objects, selectedTileKeySet]
+  );
+
+  const expandSelectionInsideWalls = useCallback(() => {
+    if (selectedTileKeys.length === 0) return;
+    const seeds: [number, number][] = [];
+    for (const key of selectedTileKeys) {
+      const sep = key.indexOf(',');
+      if (sep === -1) continue;
+      const cx = Number(key.slice(0, sep));
+      const cz = Number(key.slice(sep + 1));
+      if (!Number.isInteger(cx) || !Number.isInteger(cz)) continue;
+      seeds.push([cx, cz]);
+    }
+    if (seeds.length === 0) return;
+    const wallSegs = extractEnclosureWallSegments(objects);
+    const res = floodFillInsideWalls(seeds, wallSegs);
+    if (!res.enclosed || res.keys.length === 0) {
+      setEnclosureNotice('notEnclosed');
+      return;
+    }
+    setEnclosureNotice(null);
+    setSelectedTileKeys(res.keys);
+  }, [selectedTileKeys, objects]);
+
+  const selectAllMoundTiles = useCallback(() => {
+    const moundKeys = Object.entries(groundTiles)
+      .filter(([, tile]) => (tile.elevation ?? 0) > 0.005)
+      .map(([key]) => key);
+    setEnclosureNotice(null);
+    setSelectedTileKeys(moundKeys);
+    if (moundKeys.length > 0) {
+      setPlacingType(null);
+      setHoverPoint(null);
+      setBoxSelectMode(false);
+      setPlacingGuideKind(null);
+      setHoverGuidePoint(null);
+      setGuideEditMode(false);
+      setBrushTool('select');
+      setGroundPaintMode(true);
+    }
+  }, [groundTiles]);
+
+  const clearSelectedTiles = useCallback(() => {
+    setSelectedTileKeys([]);
+    setEnclosureNotice(null);
+  }, []);
+
+  const updateSelectedTiles = useCallback(
+    (updater: (tile: GroundTile) => GroundTile, commit = true) => {
+      if (selectedTileKeys.length === 0) return;
+      const baseFallback: GroundTile = {
+        texture: groundConfig.texture,
+        color: groundConfig.color,
+        brightness: groundConfig.brightness,
+        elevation: groundConfig.elevation ?? 0,
+      };
+      let nextTiles: Record<string, GroundTile> | null = null;
+      for (const key of selectedTileKeys) {
+        const existing = groundTiles[key];
+        const cur = existing ?? baseFallback;
+        const updated = updater(cur);
+        if (
+          !existing ||
+          updated.texture !== cur.texture ||
+          updated.color !== cur.color ||
+          Math.abs(updated.brightness - cur.brightness) > 0.001 ||
+          Math.abs((updated.elevation ?? 0) - (cur.elevation ?? 0)) > 0.001
+        ) {
+          if (!nextTiles) nextTiles = { ...groundTiles };
+          nextTiles[key] = updated;
+        }
+      }
+      if (!nextTiles) return;
+      dispatchHistory({
+        type: commit ? 'COMMIT' : 'TRANSIENT',
+        next: { ...present, groundTiles: nextTiles },
+      });
+    },
+    [selectedTileKeys, groundTiles, groundConfig, present]
+  );
+
+  const nudgeSelectedTilesElevation = useCallback(
+    (delta: number) => {
+      updateSelectedTiles((tile) => {
+        const nextH = Math.round(clampNum((tile.elevation ?? 0) + delta, 0, 4.0, 0) * 100) / 100;
+        return { ...tile, elevation: nextH };
+      }, true);
+    },
+    [updateSelectedTiles]
+  );
+
+  const deleteSelectedGroundTiles = useCallback(() => {
+    if (selectedTileKeys.length === 0) return;
+    const nextTiles = { ...groundTiles };
+    let deleted = false;
+    for (const key of selectedTileKeys) {
+      if (nextTiles[key]) {
+        delete nextTiles[key];
+        deleted = true;
+      }
+    }
+    setSelectedTileKeys([]);
+    setEnclosureNotice(null);
+    if (!deleted) return;
+    dispatchHistory({
+      type: 'COMMIT',
+      next: { ...present, groundTiles: nextTiles },
+    });
+  }, [selectedTileKeys, groundTiles, present]);
+
+  const selectedTileStats = useMemo(() => {
+    let count = 0;
+    let paintedCount = 0;
+    let minElev = Infinity;
+    let maxElev = -Infinity;
+    let sumElev = 0;
+    let commonTexture: GroundTextureKind | null = null;
+    let mixedTexture = false;
+    let commonColor: string | null = null;
+    let mixedColor = false;
+    let commonBrightness: number | null = null;
+    let mixedBrightness = false;
+
+    const baseElev = groundConfig.elevation ?? 0;
+
+    for (const key of selectedTileKeys) {
+      const sep = key.indexOf(',');
+      if (sep === -1) continue;
+      const gx = Number(key.slice(0, sep));
+      const gz = Number(key.slice(sep + 1));
+      if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
+      if (gx < SITE_TILE_MIN || gx > SITE_TILE_MAX || gz < SITE_TILE_MIN || gz > SITE_TILE_MAX) continue;
+
+      const tile = groundTiles[key];
+      if (tile) paintedCount++;
+      const effTex = tile ? tile.texture : groundConfig.texture;
+      const effColor = (tile ? tile.color : groundConfig.color).toLowerCase();
+      const effBright = tile ? tile.brightness : groundConfig.brightness;
+      const h = tile ? (tile.elevation ?? 0) : baseElev;
+
+      count++;
+      if (h < minElev) minElev = h;
+      if (h > maxElev) maxElev = h;
+      sumElev += h;
+
+      if (!mixedTexture) {
+        if (commonTexture === null) commonTexture = effTex;
+        else if (commonTexture !== effTex) {
+          commonTexture = null;
+          mixedTexture = true;
+        }
+      }
+      if (!mixedColor) {
+        if (commonColor === null) commonColor = effColor;
+        else if (commonColor !== effColor) {
+          commonColor = null;
+          mixedColor = true;
+        }
+      }
+      if (!mixedBrightness) {
+        if (commonBrightness === null) commonBrightness = effBright;
+        else if (Math.abs(commonBrightness - effBright) > 0.01) {
+          commonBrightness = null;
+          mixedBrightness = true;
+        }
+      }
+    }
+
+    if (count === 0) {
+      return {
+        count: 0,
+        paintedCount: 0,
+        minElev: 0,
+        maxElev: 0,
+        avgElev: 0,
+        isUniformElev: true,
+        commonTexture: null as GroundTextureKind | null,
+        commonColor: null as string | null,
+        commonBrightness: null as number | null,
+      };
+    }
+
+    const avgElev = sumElev / count;
+    const isUniformElev = Math.abs(maxElev - minElev) < 0.01;
+    return {
+      count,
+      paintedCount,
+      minElev,
+      maxElev,
+      avgElev,
+      isUniformElev,
+      commonTexture,
+      commonColor,
+      commonBrightness,
+    };
+  }, [selectedTileKeys, groundTiles, groundConfig]);
+
+  // 敷地グリッド範囲外のキーのみ整理（未塗装タイルの選択はUndo後も保持）
+  useEffect(() => {
+    if (selectedTileKeys.length === 0) return;
+    const filtered = selectedTileKeys.filter((k) => {
+      const sep = k.indexOf(',');
+      if (sep === -1) return false;
+      const gx = Number(k.slice(0, sep));
+      const gz = Number(k.slice(sep + 1));
+      return (
+        Number.isInteger(gx) &&
+        Number.isInteger(gz) &&
+        gx >= SITE_TILE_MIN &&
+        gx <= SITE_TILE_MAX &&
+        gz >= SITE_TILE_MIN &&
+        gz <= SITE_TILE_MAX
+      );
+    });
+    if (filtered.length !== selectedTileKeys.length) {
+      setSelectedTileKeys(filtered);
+    }
+  }, [selectedTileKeys]);
 
   // Undoで消えたIDの選択を自動解除
   useEffect(() => {
@@ -10050,7 +11847,10 @@ export default function App() {
         }
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedIds.length > 0 && !groundPaintMode) {
+        if (groundPaintMode && selectedTileKeys.length > 0) {
+          e.preventDefault();
+          deleteSelectedGroundTiles();
+        } else if (selectedIds.length > 0 && !groundPaintMode) {
           e.preventDefault();
           deleteSelectedObjects();
         } else if (guideEditActive && selectedGuideId && !groundPaintMode) {
@@ -10063,6 +11863,12 @@ export default function App() {
         if (placingGuideKind) {
           setPlacingGuideKind(null);
           setHoverGuidePoint(null);
+        } else if (groundRectRef.current) {
+          groundRectRef.current = null;
+          setGroundRectBox(null);
+        } else if (groundPaintMode && (brushTool === 'select' || brushTool === 'enclosure') && selectedTileKeys.length > 0) {
+          setSelectedTileKeys([]);
+          setEnclosureNotice(null);
         } else if (groundPaintMode) {
           setGroundPaintMode(false);
           setHoverCell(null);
@@ -10091,9 +11897,12 @@ export default function App() {
     handleUndo,
     handleRedo,
     deleteSelectedObjects,
+    deleteSelectedGroundTiles,
     deleteGuide,
     rotateSelected90,
     selectedIds.length,
+    selectedTileKeys.length,
+    brushTool,
     placingType,
     placingGuideKind,
     guideEditActive,
@@ -11458,6 +13267,7 @@ export default function App() {
           }}
         >
           <Canvas
+            dpr={[1, 1.5]}
             shadows
             camera={{ position: initialCameraBootstrap.initialPose?.pos ?? CAMERA_PRESETS['3d'].pos, fov: 45 }}
             gl={{
@@ -11483,6 +13293,8 @@ export default function App() {
               sceneObjectsGroupRef={sceneObjectsGroupRef}
               detectHeightRef={detectHeightRef}
               cameraRef={cameraRef}
+              groundConfig={groundConfig}
+              groundTiles={groundTiles}
             />
             <SceneEnvironment timeOfDay={timeOfDay} />
             <CameraController
@@ -11497,7 +13309,7 @@ export default function App() {
               onScheduleAutoSave={scheduleLastCameraSave}
               onCommitAutoSave={commitLastCameraNow}
               draggingId={draggingId ?? draggingGuideId}
-              holdingObject={holdingObject || holdingGuide}
+              holdingObject={holdingObject || holdingGuide || isDraggingTiles}
               groundPaintActive={groundPaintMode}
               boxSelectMode={boxSelectMode}
               studioMode={studioMode}
@@ -11513,8 +13325,11 @@ export default function App() {
               objects={objects}
               actorGroupRefs={actorGroupRefs}
               actorBodyRefs={actorBodyRefs}
+              shoroAnimRefs={shoroAnimRefs}
               detectHeightRef={detectHeightRef}
               actorIdSet={actorIdSet}
+              bgmEnabled={bgmEnabled}
+              bgmVolume={bgmVolume}
             />
             {studioMode === 'showcase' && !showcaseHideHud && (
               <MotionOverlay3D
@@ -11565,7 +13380,7 @@ export default function App() {
             {/* 地面インタラクションプレーン（移動・拡縮・オブジェクト配置・部分地面ペイント・経路追加） */}
             <mesh
               rotation={[-Math.PI / 2, 0, 0]}
-              position={[0, 0, 0]}
+              position={[0, baseGroundY, 0]}
               onPointerDown={(e) => {
                 pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
                 if (studioMode === 'edit' && groundPaintMode && e.button === 0) {
@@ -11573,12 +13388,27 @@ export default function App() {
                   const gx = Math.floor(e.point.x);
                   const gz = Math.floor(e.point.z);
                   if (gx >= SITE_TILE_MIN && gx <= SITE_TILE_MAX && gz >= SITE_TILE_MIN && gz <= SITE_TILE_MAX) {
-                    gestureSnapshotRef.current = present;
-                    isPaintingGroundRef.current = true;
                     setHoverCell([gx, gz]);
-                    const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
-                    if (nextTiles !== groundTiles) {
-                      dispatchHistory({ type: 'TRANSIENT', next: { ...present, groundTiles: nextTiles } });
+                    if (brushTool === 'enclosure') {
+                      selectEnclosedAreaAt(gx, gz, e.shiftKey);
+                    } else if (brushTool === 'select') {
+                      if (
+                        selectedTileKeySet.has(`${gx},${gz}`) &&
+                        Boolean(groundTiles[`${gx},${gz}`]) &&
+                        startTileMoveDrag(gx, gz, e)
+                      ) {
+                        return;
+                      }
+                      startGroundRectSelect(gx, gz, e, 'select');
+                    } else if (brushTool === 'erase') {
+                      startGroundRectSelect(gx, gz, e, 'erase');
+                    } else {
+                      gestureSnapshotRef.current = present;
+                      isPaintingGroundRef.current = true;
+                      const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
+                      if (nextTiles !== groundTiles) {
+                        dispatchHistory({ type: 'TRANSIENT', next: { ...present, groundTiles: nextTiles } });
+                      }
                     }
                   }
                 }
@@ -11646,6 +13476,9 @@ export default function App() {
                             ? snapBukeYashikiDrag(draggedObj, nx, nz, objects)
                             : snapSuiroDrag(draggedObj, nx, nz, objects);
                       setSnapCornerPoint(snapped.snapPoint);
+                      const nextWallY = autoHeightSnap
+                        ? getGroundSurfaceY(snapped.x, snapped.z, groundConfig, groundTiles)
+                        : draggedObj.position[1];
                       dispatchHistory({
                         type: 'TRANSIENT',
                         next: {
@@ -11654,7 +13487,7 @@ export default function App() {
                             o.id === targetId
                               ? {
                                   ...o,
-                                  position: [snapped.x, o.position[1], snapped.z],
+                                  position: [snapped.x, nextWallY, snapped.z],
                                   rotation: [o.rotation[0], snapped.rotY, o.rotation[2]],
                                 }
                               : o
@@ -11663,10 +13496,11 @@ export default function App() {
                       });
                     } else {
                       setSnapCornerPoint(null);
-                      const nextY =
-                        autoHeightSnap && AUTO_CLIMB_TYPES.has(draggedObj.type)
+                      const nextY = autoHeightSnap
+                        ? AUTO_CLIMB_TYPES.has(draggedObj.type)
                           ? detectHeightRef.current(nx, nz, new Set([targetId]), ROOF_CLIMB_TYPES.has(draggedObj.type))
-                          : draggedObj.position[1];
+                          : getGroundSurfaceY(nx, nz, groundConfig, groundTiles)
+                        : draggedObj.position[1];
                       dispatchHistory({
                         type: 'TRANSIENT',
                         next: {
@@ -11702,11 +13536,16 @@ export default function App() {
                     });
                   }
                 } else if (groundPaintMode) {
+                  if (tileDragRef.current) {
+                    e.stopPropagation();
+                    updateTileMoveDrag(e);
+                    return;
+                  }
                   const gx = Math.floor(e.point.x);
                   const gz = Math.floor(e.point.z);
                   if (gx >= SITE_TILE_MIN && gx <= SITE_TILE_MAX && gz >= SITE_TILE_MIN && gz <= SITE_TILE_MAX) {
                     setHoverCell([gx, gz]);
-                    if (isPaintingGroundRef.current) {
+                    if (brushTool === 'paint' && isPaintingGroundRef.current) {
                       e.stopPropagation();
                       const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
                       if (nextTiles !== groundTiles) {
@@ -11727,10 +13566,11 @@ export default function App() {
                   const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
                   const hx = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nx));
                   const hz = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nz));
-                  const hy =
-                    autoHeightSnap && AUTO_CLIMB_TYPES.has(placingType)
+                  const hy = autoHeightSnap
+                    ? AUTO_CLIMB_TYPES.has(placingType)
                       ? detectHeightRef.current(hx, hz, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(placingType))
-                      : 0;
+                      : getGroundSurfaceY(hx, hz, groundConfig, groundTiles)
+                    : 0;
                   setHoverPoint([hx, hy, hz]);
                 }
               }}
@@ -11749,6 +13589,16 @@ export default function App() {
                 }
                 if (pendingGuideDragRef.current || draggingGuideId) {
                   finishGuideDragGesture();
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (tileDragRef.current) {
+                  finishTileMoveDrag();
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (isSelectingTilesRef.current) {
+                  isSelectingTilesRef.current = false;
                   pointerDownScreenRef.current = null;
                   return;
                 }
@@ -11880,22 +13730,169 @@ export default function App() {
             </mesh>
 
             {/* 庭園盤面の台座エッジ */}
-            <mesh position={[0, -0.085, 0]} receiveShadow>
-              <boxGeometry args={[70.2, 0.14, 70.2]} />
+            <mesh position={[0, baseGroundY * 0.5 - 0.085, 0]} receiveShadow>
+              <boxGeometry args={[70.2, 0.14 + baseGroundY, 70.2]} />
               <meshStandardMaterial color="#23252a" roughness={0.92} metalness={0.05} />
             </mesh>
 
-            <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} material={groundMaterial}>
+            <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} position={[0, baseGroundY - 0.01, 0]} material={groundMaterial}>
               <planeGeometry args={[SITE_PLANE_SIZE, SITE_PLANE_SIZE]} />
             </mesh>
 
-            {/* 部分ペイント済み1mタイル */}
-            <PartialGroundTiles groundTiles={groundTiles} />
+            {/* 部分ペイント済み1mタイル（平面＋盛土ボックス） */}
+            <PartialGroundTiles
+              groundTiles={groundTiles}
+              baseElevation={baseGroundY}
+              onElevatedTilePointerDown={(gx, gz, e) => {
+                if (pendingDragRef.current || pendingGuideDragRef.current || draggingId || draggingGuideId) return;
+                if (studioMode === 'showcase' && pickingRouteActorId && e.button === 0) {
+                  e.stopPropagation();
+                  pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                  return;
+                }
+                if (studioMode !== 'edit' || e.button !== 0) return;
+                if (groundPaintMode) {
+                  e.stopPropagation();
+                  pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                  setHoverCell([gx, gz]);
+                  if (brushTool === 'enclosure') {
+                    selectEnclosedAreaAt(gx, gz, e.shiftKey);
+                  } else if (brushTool === 'select') {
+                    if (
+                      selectedTileKeySet.has(`${gx},${gz}`) &&
+                      Boolean(groundTiles[`${gx},${gz}`]) &&
+                      startTileMoveDrag(gx, gz, e)
+                    ) {
+                      return;
+                    }
+                    startGroundRectSelect(gx, gz, e, 'select');
+                  } else if (brushTool === 'erase') {
+                    startGroundRectSelect(gx, gz, e, 'erase');
+                  } else {
+                    gestureSnapshotRef.current = present;
+                    isPaintingGroundRef.current = true;
+                    const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
+                    if (nextTiles !== groundTiles) {
+                      dispatchHistory({ type: 'TRANSIENT', next: { ...present, groundTiles: nextTiles } });
+                    }
+                  }
+                } else if (placingType || placingGuideKind) {
+                  e.stopPropagation();
+                  pointerDownScreenRef.current = { x: e.clientX, y: e.clientY };
+                }
+              }}
+              onElevatedTilePointerMove={(gx, gz, e) => {
+                if (pendingDragRef.current || pendingGuideDragRef.current || draggingId || draggingGuideId) return;
+                if (studioMode !== 'edit') return;
+                if (groundPaintMode) {
+                  e.stopPropagation();
+                  if (tileDragRef.current) {
+                    updateTileMoveDrag(e);
+                    return;
+                  }
+                  setHoverCell([gx, gz]);
+                  if (brushTool === 'paint' && isPaintingGroundRef.current) {
+                    const nextTiles = applyGroundBrushAt(gx, gz, brushSize, brushTool, brushConfig, groundTiles);
+                    if (nextTiles !== groundTiles) {
+                      dispatchHistory({ type: 'TRANSIENT', next: { ...present, groundTiles: nextTiles } });
+                    }
+                  }
+                } else if (placingGuideKind) {
+                  e.stopPropagation();
+                  const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
+                  const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
+                  setHoverGuidePoint([Math.max(-34, Math.min(34, nx)), Math.max(-34, Math.min(34, nz))]);
+                } else if (placingType) {
+                  e.stopPropagation();
+                  const nx = snapToGrid ? Math.round(e.point.x * 2) / 2 : e.point.x;
+                  const nz = snapToGrid ? Math.round(e.point.z * 2) / 2 : e.point.z;
+                  const hx = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nx));
+                  const hz = Math.max(-SITE_HALF_BOUND, Math.min(SITE_HALF_BOUND, nz));
+                  const hy = autoHeightSnap
+                    ? AUTO_CLIMB_TYPES.has(placingType)
+                      ? detectHeightRef.current(hx, hz, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(placingType))
+                      : getGroundSurfaceY(hx, hz, groundConfig, groundTiles)
+                    : 0;
+                  setHoverPoint([hx, hy, hz]);
+                }
+              }}
+              onElevatedTilePointerUp={(gx, gz, e) => {
+                if (pendingDragRef.current || pendingGuideDragRef.current || draggingId || draggingGuideId) return;
+                if (studioMode === 'showcase' && pickingRouteActorId && e.button === 0 && pointerDownScreenRef.current) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    e.stopPropagation();
+                    addActorWaypoint(pickingRouteActorId, e.point.x, e.point.z);
+                  }
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (studioMode !== 'edit') return;
+                if (tileDragRef.current) {
+                  e.stopPropagation();
+                  finishTileMoveDrag();
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (isSelectingTilesRef.current) {
+                  e.stopPropagation();
+                  isSelectingTilesRef.current = false;
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (isPaintingGroundRef.current) {
+                  e.stopPropagation();
+                  finishDragGesture(e.shiftKey);
+                  pointerDownScreenRef.current = null;
+                  return;
+                }
+                if (placingGuideKind && e.button === 0 && pointerDownScreenRef.current) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    e.stopPropagation();
+                    addGuideAt(placingGuideKind, e.point.x, e.point.z);
+                    if (!continuousMode && !e.shiftKey) {
+                      setPlacingGuideKind(null);
+                      setHoverGuidePoint(null);
+                    }
+                  }
+                  pointerDownScreenRef.current = null;
+                } else if (placingType && e.button === 0 && pointerDownScreenRef.current) {
+                  const dx = e.clientX - pointerDownScreenRef.current.x;
+                  const dy = e.clientY - pointerDownScreenRef.current.y;
+                  if (Math.hypot(dx, dy) < 6) {
+                    e.stopPropagation();
+                    placeObjectAt(placingType, e.point.x, e.point.z);
+                    if (!continuousMode && !e.shiftKey) {
+                      setPlacingType(null);
+                      setHoverPoint(null);
+                    }
+                  }
+                  pointerDownScreenRef.current = null;
+                }
+              }}
+            />
+
+            {/* 選択中の地面タイル・盛土ハイライト */}
+            {studioMode === 'edit' && selectedTileKeys.length > 0 && (
+              <SelectedGroundTilesOverlay
+                selectedTileKeys={selectedTileKeys}
+                groundTiles={groundTiles}
+                baseElevation={baseGroundY}
+              />
+            )}
+
+            {/* 地面四角範囲ドラッグ選択プレビュー */}
+            {studioMode === 'edit' && groundRectBox && (
+              <GroundRectSelectOverlay rect={groundRectBox} baseElevation={baseGroundY} />
+            )}
 
             {showGrid && (
               <gridHelper
                 args={[SITE_GRID_SIZE, SITE_GRID_SIZE, viewMode === 'top' ? '#242920' : '#2d3328', viewMode === 'top' ? '#363d30' : '#404839']}
-                position={[0, 0.01, 0]}
+                position={[0, baseGroundY + 0.01, 0]}
                 onUpdate={(self) => {
                   const mat = self.material as THREE.LineBasicMaterial;
                   mat.transparent = true;
@@ -11942,12 +13939,13 @@ export default function App() {
             )}
 
             {/* 地面ペイント用ブラシプレビュー */}
-            {groundPaintMode && hoverCell && (
+            {groundPaintMode && hoverCell && !isDraggingTiles && !groundRectBox && (
               <GroundBrushGhost
                 cell={hoverCell}
                 brushSize={brushSize}
                 brushTool={brushTool}
                 brushConfig={brushConfig}
+                surfaceY={getGroundSurfaceY(hoverCell[0] + 0.5, hoverCell[1] + 0.5, groundConfig, groundTiles)}
               />
             )}
 
@@ -12225,6 +14223,12 @@ export default function App() {
                   case 'mago': rendered = <Mago {...props} />; break;
                   case 'komatsunagi': rendered = <Komatsunagi {...props} />; break;
                   case 'umatsunagiIshi': rendered = <UmatsunagiIshi {...props} />; break;
+                  case 'sanmon': rendered = <Sanmon {...props} timeOfDay={timeOfDay} />; break;
+                  case 'shoro': rendered = <Shoro {...props} animRefCallback={getShoroAnimCallback(obj.id)} />; break;
+                  case 'bousan': rendered = <Bousan {...props} />; break;
+                  case 'kashi': rendered = <Kashi {...props} timeOfDay={timeOfDay} />; break;
+                  case 'watashiba': rendered = <Watashiba {...props} timeOfDay={timeOfDay} />; break;
+                  case 'funayado': rendered = <Funayado {...props} timeOfDay={timeOfDay} />; break;
                   default: rendered = null;
                 }
 
@@ -12273,7 +14277,7 @@ export default function App() {
             </group>
 
             {snapCornerPoint && (
-              <group position={[snapCornerPoint[0], 0.04, snapCornerPoint[1]]}>
+              <group position={[snapCornerPoint[0], getGroundSurfaceY(snapCornerPoint[0], snapCornerPoint[1], groundConfig, groundTiles) + 0.04, snapCornerPoint[1]]}>
                 <mesh rotation={[-Math.PI / 2, 0, 0]}>
                   <ringGeometry args={[0.38, 0.54, 4]} />
                   <meshBasicMaterial color="#f59e0b" transparent opacity={0.95} side={THREE.DoubleSide} />
@@ -12285,7 +14289,7 @@ export default function App() {
               </group>
             )}
 
-            <ContactShadows opacity={0.45} scale={SITE_PLANE_SIZE} blur={2} far={10} color="#1a2e05" />
+            <ContactShadows position={[0, baseGroundY, 0]} resolution={256} opacity={0.45} scale={SITE_PLANE_SIZE} blur={2} far={10} color="#1a2e05" />
           </Canvas>
 
           {/* 範囲選択のマーキー矩形オーバーレイ */}
@@ -12312,9 +14316,21 @@ export default function App() {
                   <span className="text-[#9ca3af] font-medium">{t.hud.mode}</span>
                   <span className={placingType || groundPaintMode || boxSelectMode ? 'text-[#f59e0b] font-semibold' : 'text-[#e5e7eb] font-medium'}>
                     {groundPaintMode
-                      ? brushTool === 'erase'
-                        ? t.hud.groundEraser(brushSize)
-                        : t.hud.groundPaint(groundTextureLabels[brushConfig.texture], brushSize)
+                      ? groundRectBox
+                        ? (() => {
+                            const rw = groundRectBox.maxGx - groundRectBox.minGx + 1;
+                            const rd = groundRectBox.maxGz - groundRectBox.minGz + 1;
+                            return groundRectBox.mode === 'erase'
+                              ? t.hud.groundRectErase(rw, rd, rw * rd)
+                              : t.hud.groundRectDrag(rw, rd, rw * rd);
+                          })()
+                        : brushTool === 'erase'
+                          ? t.hud.groundEraser
+                          : brushTool === 'enclosure'
+                            ? t.hud.groundEnclosure(selectedTileKeys.length)
+                            : brushTool === 'select'
+                              ? t.hud.groundSelect(selectedTileKeys.length)
+                              : t.hud.groundPaint(groundTextureLabels[brushConfig.texture], brushSize)
                       : boxSelectMode
                         ? t.hud.boxSelect
                         : placingType
@@ -12709,7 +14725,12 @@ export default function App() {
                   { type: 'bukeYashiki', icon: <Building2 size={12} className="shrink-0" /> },
                   { type: 'bugyosho', icon: <Gavel size={12} className="shrink-0" /> },
                   { type: 'tera', icon: <Home size={12} className="shrink-0" /> },
+                  { type: 'sanmon', icon: <Landmark size={12} className="shrink-0" /> },
+                  { type: 'shoro', icon: <Bell size={12} className="shrink-0" /> },
                   { type: 'hatago', icon: <Store size={12} className="shrink-0" /> },
+                  { type: 'funayado', icon: <Ship size={12} className="shrink-0" /> },
+                  { type: 'kashi', icon: <Anchor size={12} className="shrink-0" /> },
+                  { type: 'watashiba', icon: <Sailboat size={12} className="shrink-0" /> },
                   { type: 'nagaya', icon: <Warehouse size={12} className="shrink-0" /> },
                   { type: 'shoka', icon: <Store size={12} className="shrink-0" /> },
                   { type: 'izakaya', icon: <Utensils size={12} className="shrink-0" /> },
@@ -12741,6 +14762,7 @@ export default function App() {
                   { type: 'kidoban', icon: <DoorOpen size={12} className="shrink-0" /> },
                   { type: 'yomawari', icon: <Lamp size={12} className="shrink-0" /> },
                   { type: 'machiisha', icon: <Stethoscope size={12} className="shrink-0" /> },
+                  { type: 'bousan', icon: <User size={12} className="shrink-0" /> },
                   { type: 'gyoshonin', icon: <ShoppingBag size={12} className="shrink-0" /> },
                   { type: 'hikyaku', icon: <Footprints size={12} className="shrink-0" /> },
                   { type: 'hayakago', icon: <Users size={12} className="shrink-0" /> },
@@ -13550,6 +15572,13 @@ export default function App() {
                     title={t.showcaseDock.camLowTitle}
                   >
                     <Navigation size={12} /> {t.showcaseDock.camLow}
+                  </button>
+                  <button
+                    onClick={() => setShowcaseCameraMode('lowDroneWide')}
+                    className={moduleBtn(showcaseCameraMode === 'lowDroneWide')}
+                    title={t.showcaseDock.camLowWideTitle}
+                  >
+                    <Route size={12} /> {t.showcaseDock.camLowWide}
                   </button>
                   <button
                     onClick={() => setShowcaseCameraMode('followActor')}
@@ -14444,125 +16473,224 @@ export default function App() {
             ) : (
               /* === 地面カスタマイズパネル（全体調整＆部分ペイント） === */
               <div className="flex flex-col gap-3.5">
-                {/* 1. 地面全体設定（下地ベース） */}
-                <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.ground.baseHeading}</span>
-                    <button
-                      onClick={resetGroundConfig}
-                      className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
-                      title={t.ground.resetTitle}
-                    >
-                      <RotateCcw size={10} /> {t.ground.reset}
-                    </button>
-                  </div>
+                {/* 1. 地面設定（選択中は選択範囲のみに適用・未選択時は全体の下地ベースに適用） */}
+                {(() => {
+                  const hasSelection = selectedTileStats.count > 0;
+                  const activeTex = hasSelection ? selectedTileStats.commonTexture : groundConfig.texture;
+                  const activeColor = hasSelection
+                    ? (selectedTileStats.commonColor ?? groundConfig.color)
+                    : groundConfig.color;
+                  const activeBrightness = hasSelection
+                    ? (selectedTileStats.commonBrightness ?? groundConfig.brightness)
+                    : groundConfig.brightness;
+                  const activeElev = hasSelection
+                    ? (selectedTileStats.isUniformElev
+                        ? selectedTileStats.minElev
+                        : Math.round(selectedTileStats.avgElev * 5) / 5)
+                    : (groundConfig.elevation ?? 0);
 
-                  {/* 質感選択 */}
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.texture}</span>
-                    <div className="grid grid-cols-3 gap-1">
-                      {GROUND_KINDS.map((kind) => (
-                        <button
-                          key={kind}
-                          onClick={() => commitGroundConfig({ texture: kind })}
-                          className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
-                            groundConfig.texture === kind
-                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
-                              : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                  return (
+                    <div
+                      className={`bg-[#181a1f] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] border ${
+                        hasSelection ? 'border-[#6b4f21]' : 'border-[#2b2e37]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`text-[10px] font-semibold tracking-wider ${
+                            hasSelection ? 'text-[#f59e0b]' : 'text-[#8e95a2]'
                           }`}
                         >
-                          {groundTextureLabels[kind]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 色調スウォッチ＆カラーピッカー */}
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.color}</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
-                          {groundConfig.color}
+                          {hasSelection
+                            ? t.ground.selectionTargetHeading(selectedTileStats.count)
+                            : t.ground.baseHeading}
                         </span>
+                        {hasSelection ? (
+                          <button
+                            onClick={clearSelectedTiles}
+                            className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#cfd4dc] hover:text-[#f3f4f6] border border-[#353a46] rounded-[2px] cursor-pointer"
+                          >
+                            {t.ground.clearSelection}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={resetGroundConfig}
+                            className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
+                            title={t.ground.resetTitle}
+                          >
+                            <RotateCcw size={10} /> {t.ground.reset}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 質感選択 */}
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.texture}</span>
+                        <div className="grid grid-cols-3 gap-1">
+                          {GROUND_KINDS.map((kind) => (
+                            <button
+                              key={kind}
+                              onClick={() => {
+                                if (hasSelection) {
+                                  updateSelectedTiles((tile) => ({ ...tile, texture: kind }), true);
+                                } else {
+                                  commitGroundConfig({ texture: kind });
+                                }
+                              }}
+                              className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                                activeTex === kind
+                                  ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                                  : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                              }`}
+                            >
+                              {groundTextureLabels[kind]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 色調スウォッチ＆カラーピッカー */}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.color}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
+                              {hasSelection && selectedTileStats.commonColor === null ? 'MIXED' : activeColor}
+                            </span>
+                            <input
+                              type="color"
+                              value={activeColor}
+                              onPointerDown={() => {
+                                if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                              }}
+                              onBlur={() => finishDragGesture(hasSelection)}
+                              onChange={(e) => {
+                                const nextColor = e.target.value;
+                                if (hasSelection) {
+                                  updateSelectedTiles((tile) => ({ ...tile, color: nextColor }), false);
+                                } else {
+                                  dispatchHistory({
+                                    type: 'TRANSIENT',
+                                    next: {
+                                      ...present,
+                                      groundConfig: { ...groundConfig, color: nextColor },
+                                    },
+                                  });
+                                }
+                              }}
+                              className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
+                            const active = hasSelection
+                              ? selectedTileStats.commonColor === sw.color.toLowerCase()
+                              : groundConfig.color.toLowerCase() === sw.color.toLowerCase();
+                            return (
+                              <button
+                                key={sw.color}
+                                onClick={() => {
+                                  if (hasSelection) {
+                                    updateSelectedTiles((tile) => ({ ...tile, color: sw.color }), true);
+                                  } else {
+                                    commitGroundConfig({ color: sw.color });
+                                  }
+                                }}
+                                className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                    : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                                }`}
+                                title={sw[lang]}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
+                                  style={{ backgroundColor: sw.color }}
+                                />
+                                <span className="truncate">{sw[lang]}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* 明るさスライダー */}
+                      <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
+                        <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
                         <input
-                          type="color"
-                          value={groundConfig.color}
+                          type="range"
                           onPointerDown={() => {
                             if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
                           }}
-                          onBlur={() => finishDragGesture()}
+                          onPointerUp={() => finishDragGesture(hasSelection)}
+                          onBlur={() => finishDragGesture(hasSelection)}
+                          min="0.3"
+                          max="1.6"
+                          step="0.05"
+                          value={activeBrightness}
                           onChange={(e) => {
-                            dispatchHistory({
-                              type: 'TRANSIENT',
-                              next: {
-                                ...present,
-                                groundConfig: { ...groundConfig, color: e.target.value },
-                              },
-                            });
+                            const val = parseFloat(e.target.value);
+                            if (hasSelection) {
+                              updateSelectedTiles((tile) => ({ ...tile, brightness: val }), false);
+                            } else {
+                              dispatchHistory({
+                                type: 'TRANSIENT',
+                                next: {
+                                  ...present,
+                                  groundConfig: { ...groundConfig, brightness: val },
+                                },
+                              });
+                            }
                           }}
-                          className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
+                          className="industrial-slider flex-1"
                         />
+                        <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                          {Math.round(activeBrightness * 100)}%
+                        </span>
+                      </div>
+
+                      {/* 高さスライダー */}
+                      <div className="flex items-center gap-2 pt-1 border-t border-[#24272f]">
+                        <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-14">
+                          {hasSelection ? t.ground.selectedHeight : t.ground.baseElevation}
+                        </span>
+                        <input
+                          type="range"
+                          onPointerDown={() => {
+                            if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                          }}
+                          onPointerUp={() => finishDragGesture(hasSelection)}
+                          onBlur={() => finishDragGesture(hasSelection)}
+                          min="0"
+                          max="4.0"
+                          step="0.2"
+                          value={activeElev}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
+                            if (hasSelection) {
+                              updateSelectedTiles((tile) => ({ ...tile, elevation: val }), false);
+                            } else {
+                              dispatchHistory({
+                                type: 'TRANSIENT',
+                                next: {
+                                  ...present,
+                                  groundConfig: { ...groundConfig, elevation: val },
+                                },
+                              });
+                            }
+                          }}
+                          className="industrial-slider flex-1"
+                        />
+                        <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                          {activeElev.toFixed(1)}m
+                        </span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
-                        const active = groundConfig.color.toLowerCase() === sw.color.toLowerCase();
-                        return (
-                          <button
-                            key={sw.color}
-                            onClick={() => commitGroundConfig({ color: sw.color })}
-                            className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
-                                : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
-                            }`}
-                            title={sw[lang]}
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
-                              style={{ backgroundColor: sw.color }}
-                            />
-                            <span className="truncate">{sw[lang]}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  );
+                })()}
 
-                  {/* 明るさスライダー */}
-                  <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
-                    <input
-                      type="range"
-                      onPointerDown={() => {
-                        if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
-                      }}
-                      onPointerUp={() => finishDragGesture()}
-                      onBlur={() => finishDragGesture()}
-                      min="0.3"
-                      max="1.6"
-                      step="0.05"
-                      value={groundConfig.brightness}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        dispatchHistory({
-                          type: 'TRANSIENT',
-                          next: {
-                            ...present,
-                            groundConfig: { ...groundConfig, brightness: val },
-                          },
-                        });
-                      }}
-                      className="industrial-slider flex-1"
-                    />
-                    <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
-                      {Math.round(groundConfig.brightness * 100)}%
-                    </span>
-                  </div>
-                </div>
-
-                {/* 2. 部分カスタマイズ（エリア塗り分けブラシ） */}
+                {/* 2. 部分カスタマイズ（エリア塗り分け・塀内選択） */}
                 <div className="bg-[#181a1f] border border-[#2b2e37] rounded-[2px] p-2.5 flex flex-col gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-semibold tracking-wider text-[#8e95a2]">{t.ground.localHeading}</span>
@@ -14571,37 +16699,71 @@ export default function App() {
                     </span>
                   </div>
 
-                  {/* ペイント / 消しゴム 切替＋実行ボタン */}
-                  <div className="grid grid-cols-2 gap-1.5">
+                  {/* ペイント / 消しゴム / 範囲選択 / 塀の内側 切替 */}
+                  <div className="grid grid-cols-2 gap-1">
                     <button
                       onClick={() => {
                         setPlacingType(null);
                         setHoverPoint(null);
+                        setEnclosureNotice(null);
                         setBrushTool('paint');
                         setGroundPaintMode(true);
                       }}
-                      className={`h-7 text-[11px] font-medium rounded-[2px] border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      className={`h-7 text-[10px] font-medium rounded-[2px] border flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                         groundPaintMode && brushTool === 'paint'
                           ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
                           : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
                       }`}
                     >
-                      <Paintbrush size={12} /> {t.ground.paintBtn}
+                      <Paintbrush size={11} /> {t.ground.paintBtn}
                     </button>
                     <button
                       onClick={() => {
                         setPlacingType(null);
                         setHoverPoint(null);
+                        setEnclosureNotice(null);
                         setBrushTool('erase');
                         setGroundPaintMode(true);
                       }}
-                      className={`h-7 text-[11px] font-medium rounded-[2px] border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      className={`h-7 text-[10px] font-medium rounded-[2px] border flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                         groundPaintMode && brushTool === 'erase'
                           ? 'bg-[#2d1b1b] text-[#fca5a5] border-[#6b3434] border-b-2 border-b-[#ef4444]'
                           : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
                       }`}
                     >
-                      <Eraser size={12} /> {t.ground.eraserBtn}
+                      <Eraser size={11} /> {t.ground.eraserBtn}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPlacingType(null);
+                        setHoverPoint(null);
+                        setEnclosureNotice(null);
+                        setBrushTool('select');
+                        setGroundPaintMode(true);
+                      }}
+                      className={`h-7 text-[10px] font-medium rounded-[2px] border flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        groundPaintMode && brushTool === 'select'
+                          ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                          : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
+                      }`}
+                    >
+                      <MousePointer2 size={11} /> {t.ground.selectBtn}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPlacingType(null);
+                        setHoverPoint(null);
+                        setEnclosureNotice(null);
+                        setBrushTool('enclosure');
+                        setGroundPaintMode(true);
+                      }}
+                      className={`h-7 text-[10px] font-medium rounded-[2px] border flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        groundPaintMode && brushTool === 'enclosure'
+                          ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                          : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#282b33]'
+                      }`}
+                    >
+                      <Scan size={11} /> {t.ground.enclosureBtn}
                     </button>
                   </div>
 
@@ -14617,124 +16779,427 @@ export default function App() {
                     </button>
                   )}
 
-                  {/* ブラシサイズ */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">{t.ground.brushSize}</span>
-                    <div className="grid grid-cols-3 gap-1 flex-1">
-                      {([1, 3, 5] as BrushSize[]).map((sz) => (
-                        <button
-                          key={sz}
-                          onClick={() => setBrushSize(sz)}
-                          className={`h-6 text-[10px] font-mono tabular-nums rounded-[2px] border transition-colors cursor-pointer ${
-                            brushSize === sz
-                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
-                              : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
-                          }`}
-                        >
-                          {sz}×{sz}m
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ブラシ質感 */}
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.brushTexture}</span>
-                      <button
-                        onClick={() => setBrushConfig({ ...groundConfig })}
-                        className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
-                        title={t.ground.copyBaseTitle}
-                      >
-                        {t.ground.copyBase}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {GROUND_KINDS.map((kind) => (
-                        <button
-                          key={kind}
-                          onClick={() => {
-                            setBrushConfig((prev) => ({ ...prev, texture: kind }));
-                            setBrushTool('paint');
-                          }}
-                          className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
-                            brushConfig.texture === kind
-                              ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
-                              : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
-                          }`}
-                        >
-                          {groundTextureLabels[kind]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ブラシ色調 */}
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.brushColor}</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
-                          {brushConfig.color}
-                        </span>
-                        <input
-                          type="color"
-                          value={brushConfig.color}
-                          onChange={(e) => {
-                            setBrushConfig((prev) => ({ ...prev, color: e.target.value }));
-                            setBrushTool('paint');
-                          }}
-                          className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
-                        />
+                  {/* ブラシサイズ（ペイント時のみ） */}
+                  {brushTool === 'paint' && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap">{t.ground.brushSize}</span>
+                      <div className="grid grid-cols-3 gap-1 flex-1">
+                        {([1, 3, 5] as BrushSize[]).map((sz) => (
+                          <button
+                            key={sz}
+                            onClick={() => setBrushSize(sz)}
+                            className={`h-6 text-[10px] font-mono tabular-nums rounded-[2px] border transition-colors cursor-pointer ${
+                              brushSize === sz
+                                ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                            }`}
+                          >
+                            {sz}×{sz}m
+                          </button>
+                        ))}
                       </div>
                     </div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
-                        const active = brushConfig.color.toLowerCase() === sw.color.toLowerCase();
-                        return (
+                  )}
+
+                  {/* 消しゴム操作ヒント（斜めドラッグ四角範囲消去） */}
+                  {brushTool === 'erase' && (
+                    <div className="bg-[#1a1314] border border-[#4a2b2b] rounded-[2px] p-2">
+                      <p className="text-[10px] leading-relaxed text-[#f3b4b4]">
+                        {t.ground.eraserHint}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* 選択中のエリア一括編集パネル */}
+                  {(brushTool === 'select' || brushTool === 'enclosure' || selectedTileStats.count > 0) && (
+                    <div className="bg-[#121418] border border-[#383c46] rounded-[2px] p-2 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-1 flex-wrap">
+                        <span className="text-[10px] font-semibold text-[#f59e0b]">
+                          {selectedTileStats.count > 0
+                            ? t.ground.selectedHeading(selectedTileStats.count)
+                            : brushTool === 'enclosure'
+                              ? t.ground.enclosureBtn
+                              : t.ground.selectBtn}
+                        </span>
+                        <div className="flex items-center gap-1 flex-wrap justify-end">
+                          {selectedTileStats.count > 0 && (
+                            <button
+                              onClick={expandSelectionInsideWalls}
+                              className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#2a2e37] text-[#fbbf24] border border-[#4a3c22] rounded-[2px] cursor-pointer"
+                              title={t.ground.expandEnclosureTitle}
+                            >
+                              {t.ground.expandEnclosure}
+                            </button>
+                          )}
+                          {selectedTileStats.count > 0 && selectedTileStats.paintedCount > 0 && (
+                            <button
+                              onClick={selectConnectedGroundTiles}
+                              className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#2a2e37] text-[#cfd4dc] border border-[#353a46] rounded-[2px] cursor-pointer"
+                              title={t.ground.selectConnectedTitle}
+                            >
+                              {t.ground.selectConnected}
+                            </button>
+                          )}
                           <button
-                            key={sw.color}
-                            onClick={() => {
-                              setBrushConfig((prev) => ({ ...prev, color: sw.color }));
+                            onClick={selectAllMoundTiles}
+                            disabled={groundTileCount === 0}
+                            className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#2a2e37] text-[#cfd4dc] border border-[#353a46] rounded-[2px] disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                            title={t.ground.selectMoundsTitle}
+                          >
+                            {t.ground.selectMounds}
+                          </button>
+                          {selectedTileStats.count > 0 && (
+                            <button
+                              onClick={clearSelectedTiles}
+                              className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#2a2e37] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#353a46] rounded-[2px] cursor-pointer"
+                            >
+                              {t.ground.clearSelection}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {enclosureNotice === 'notEnclosed' && (
+                        <div className="bg-[#231d14] border border-[#614a22] rounded-[2px] px-2 py-1.5 text-[10px] leading-relaxed text-[#f3cfa0]">
+                          {t.ground.enclosureNotEnclosed}
+                        </div>
+                      )}
+
+                      {selectedTileStats.count === 0 ? (
+                        <p className="text-[10px] leading-relaxed text-[#8e95a2]">
+                          {brushTool === 'enclosure' ? t.ground.enclosureHint : t.ground.selectHint}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-[10px] leading-relaxed text-[#8e95a2]">
+                            {t.ground.selectedMoveHint}
+                          </p>
+                          {/* 選択中タイルの高さ一括変更＆微調整 */}
+                          <div className="flex flex-col gap-1.5 pt-1 border-t border-[#23262e]">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.selectedHeight}</span>
+                              <span className="text-[10px] font-mono tabular-nums text-[#fbbf24]">
+                                {selectedTileStats.isUniformElev
+                                  ? `${selectedTileStats.minElev.toFixed(1)}m`
+                                  : t.ground.mixedHeight(selectedTileStats.minElev, selectedTileStats.maxElev)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="range"
+                                onPointerDown={() => {
+                                  if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                                }}
+                                onPointerUp={() => finishDragGesture(true)}
+                                onBlur={() => finishDragGesture(true)}
+                                min="0"
+                                max="4.0"
+                                step="0.2"
+                                value={
+                                  selectedTileStats.isUniformElev
+                                    ? selectedTileStats.minElev
+                                    : Math.round(selectedTileStats.avgElev * 5) / 5
+                                }
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value);
+                                  updateSelectedTiles((tile) => ({ ...tile, elevation: val }), false);
+                                }}
+                                className="industrial-slider flex-1"
+                              />
+                              <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-9 text-right">
+                                {(selectedTileStats.isUniformElev
+                                  ? selectedTileStats.minElev
+                                  : Math.round(selectedTileStats.avgElev * 5) / 5
+                                ).toFixed(1)}m
+                              </span>
+                            </div>
+                            {/* 相対上下ステップ */}
+                            <div className="grid grid-cols-4 gap-1">
+                              {[-0.6, -0.2, 0.2, 0.6].map((delta) => (
+                                <button
+                                  key={delta}
+                                  onClick={() => nudgeSelectedTilesElevation(delta)}
+                                  className="h-6 text-[10px] font-mono tabular-nums rounded-[2px] border border-[#2c303a] bg-[#181b21] hover:bg-[#242832] text-[#cfd4dc] transition-colors cursor-pointer"
+                                >
+                                  {delta > 0 ? `+${delta.toFixed(1)}m` : `${delta.toFixed(1)}m`}
+                                </button>
+                              ))}
+                            </div>
+                            {/* 高さプリセット */}
+                            <div className="grid grid-cols-4 gap-1">
+                              {[0, 0.6, 1.2, 2.0].map((h) => {
+                                const active =
+                                  selectedTileStats.isUniformElev &&
+                                  Math.abs(selectedTileStats.minElev - h) < 0.05;
+                                return (
+                                  <button
+                                    key={h}
+                                    onClick={() => updateSelectedTiles((tile) => ({ ...tile, elevation: h }), true)}
+                                    className={`h-6 text-[10px] font-mono tabular-nums rounded-[2px] border transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                        : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                                    }`}
+                                  >
+                                    {h.toFixed(1)}m
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* 選択中タイルの質感変更 */}
+                          <div className="flex flex-col gap-1 pt-1 border-t border-[#23262e]">
+                            <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.selectedTexture}</span>
+                            <div className="grid grid-cols-3 gap-1">
+                              {GROUND_KINDS.map((kind) => (
+                                <button
+                                  key={kind}
+                                  onClick={() => updateSelectedTiles((tile) => ({ ...tile, texture: kind }), true)}
+                                  className={`h-6 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                                    selectedTileStats.commonTexture === kind
+                                      ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                                      : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                                  }`}
+                                >
+                                  {groundTextureLabels[kind]}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* 選択中タイルの色調変更（スウォッチ＋カラーピッカー） */}
+                          <div className="flex flex-col gap-1.5 pt-1 border-t border-[#23262e]">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.selectedColor}</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
+                                  {selectedTileStats.commonColor ?? 'MIXED'}
+                                </span>
+                                <input
+                                  type="color"
+                                  value={selectedTileStats.commonColor ?? groundConfig.color}
+                                  onPointerDown={() => {
+                                    if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                                  }}
+                                  onBlur={() => finishDragGesture(true)}
+                                  onChange={(e) => {
+                                    const nextColor = e.target.value;
+                                    updateSelectedTiles((tile) => ({ ...tile, color: nextColor }), false);
+                                  }}
+                                  className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
+                                />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-4 gap-1">
+                              {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
+                                const active = selectedTileStats.commonColor === sw.color.toLowerCase();
+                                return (
+                                  <button
+                                    key={sw.color}
+                                    onClick={() => updateSelectedTiles((tile) => ({ ...tile, color: sw.color }), true)}
+                                    className={`flex items-center gap-1 px-1 h-5.5 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                        : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                                    }`}
+                                    title={sw[lang]}
+                                  >
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
+                                      style={{ backgroundColor: sw.color }}
+                                    />
+                                    <span className="truncate">{sw[lang]}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* 選択中タイルの明るさ調整 */}
+                          <div className="flex items-center gap-2 pt-1 border-t border-[#23262e]">
+                            <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
+                            <input
+                              type="range"
+                              onPointerDown={() => {
+                                if (!gestureSnapshotRef.current) gestureSnapshotRef.current = present;
+                              }}
+                              onPointerUp={() => finishDragGesture(true)}
+                              onBlur={() => finishDragGesture(true)}
+                              min="0.3"
+                              max="1.6"
+                              step="0.05"
+                              value={selectedTileStats.commonBrightness ?? groundConfig.brightness}
+                              onChange={(e) => {
+                                const val = parseFloat(e.target.value);
+                                updateSelectedTiles((tile) => ({ ...tile, brightness: val }), false);
+                              }}
+                              className="industrial-slider flex-1"
+                            />
+                            <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-9 text-right">
+                              {Math.round((selectedTileStats.commonBrightness ?? groundConfig.brightness) * 100)}%
+                            </span>
+                          </div>
+
+                          {/* 選択タイルを下地に戻す */}
+                          {selectedTileStats.paintedCount > 0 && (
+                            <button
+                              onClick={deleteSelectedGroundTiles}
+                              className="h-6.5 text-[10px] font-medium rounded-[2px] border border-[#4a2b2b] bg-[#241717] hover:bg-[#382020] text-[#fca5a5] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                            >
+                              <Trash2 size={11} /> {t.ground.deleteSelectedTiles(selectedTileStats.paintedCount)}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {(brushTool === 'paint' || brushTool === 'erase') && (
+                    <>
+                      {/* ブラシ質感 */}
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.brushTexture}</span>
+                          <button
+                            onClick={() => setBrushConfig({ ...groundConfig })}
+                            className="px-1.5 py-0.5 text-[10px] bg-[#1e2128] hover:bg-[#272b34] text-[#9ca3af] hover:text-[#e5e7eb] border border-[#2e323c] rounded-[2px] cursor-pointer"
+                            title={t.ground.copyBaseTitle}
+                          >
+                            {t.ground.copyBase}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {GROUND_KINDS.map((kind) => (
+                            <button
+                              key={kind}
+                              onClick={() => {
+                                setBrushConfig((prev) => ({ ...prev, texture: kind }));
+                                setBrushTool('paint');
+                              }}
+                              className={`h-7 text-[11px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                                brushConfig.texture === kind
+                                  ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#525866] border-b-2 border-b-[#d97706]'
+                                  : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                              }`}
+                            >
+                              {groundTextureLabels[kind]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* ブラシ色調 */}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-[#9ca3af] font-medium">{t.ground.brushColor}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] uppercase">
+                              {brushConfig.color}
+                            </span>
+                            <input
+                              type="color"
+                              value={brushConfig.color}
+                              onChange={(e) => {
+                                setBrushConfig((prev) => ({ ...prev, color: e.target.value }));
+                                setBrushTool('paint');
+                              }}
+                              className="w-5 h-5 rounded-[2px] border border-[#3a3f4a] bg-transparent cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {GROUND_COLOR_SWATCHES_I18N.map((sw) => {
+                            const active = brushConfig.color.toLowerCase() === sw.color.toLowerCase();
+                            return (
+                              <button
+                                key={sw.color}
+                                onClick={() => {
+                                  setBrushConfig((prev) => ({ ...prev, color: sw.color }));
+                                  setBrushTool('paint');
+                                }}
+                                className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                    : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
+                                }`}
+                                title={sw[lang]}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
+                                  style={{ backgroundColor: sw.color }}
+                                />
+                                <span className="truncate">{sw[lang]}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* ブラシ明るさ */}
+                      <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
+                        <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
+                        <input
+                          type="range"
+                          min="0.3"
+                          max="1.6"
+                          step="0.05"
+                          value={brushConfig.brightness}
+                          onChange={(e) => {
+                            setBrushConfig((prev) => ({ ...prev, brightness: parseFloat(e.target.value) }));
+                            setBrushTool('paint');
+                          }}
+                          className="industrial-slider flex-1"
+                        />
+                        <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                          {Math.round(brushConfig.brightness * 100)}%
+                        </span>
+                      </div>
+
+                      {/* 盛土の高さスライダー＆クイックプリセット */}
+                      <div className="flex flex-col gap-1.5 pt-1 border-t border-[#24272f]">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-14">{t.ground.brushElevation}</span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="4.0"
+                            step="0.2"
+                            value={brushConfig.elevation ?? 0}
+                            onChange={(e) => {
+                              setBrushConfig((prev) => ({ ...prev, elevation: parseFloat(e.target.value) }));
                               setBrushTool('paint');
                             }}
-                            className={`flex items-center gap-1.5 px-1.5 h-6 text-[10px] rounded-[2px] border transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
-                                : 'bg-[#13151a] text-[#a5abb6] hover:text-[#e5e7eb] border-[#262932]'
-                            }`}
-                            title={sw[lang]}
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-[1px] border border-black/40 shrink-0"
-                              style={{ backgroundColor: sw.color }}
-                            />
-                            <span className="truncate">{sw[lang]}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* ブラシ明るさ */}
-                  <div className="flex items-center gap-2.5 pt-1 border-t border-[#24272f]">
-                    <span className="text-[10px] text-[#9ca3af] font-medium whitespace-nowrap w-10">{t.ground.brightness}</span>
-                    <input
-                      type="range"
-                      min="0.3"
-                      max="1.6"
-                      step="0.05"
-                      value={brushConfig.brightness}
-                      onChange={(e) => {
-                        setBrushConfig((prev) => ({ ...prev, brightness: parseFloat(e.target.value) }));
-                        setBrushTool('paint');
-                      }}
-                      className="industrial-slider flex-1"
-                    />
-                    <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
-                      {Math.round(brushConfig.brightness * 100)}%
-                    </span>
-                  </div>
+                            className="industrial-slider flex-1"
+                          />
+                          <span className="text-[11px] text-[#cfd4dc] font-mono tabular-nums w-10 text-right">
+                            {(brushConfig.elevation ?? 0).toFixed(1)}m
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {[0, 0.6, 1.2, 2.0].map((h) => {
+                            const active = Math.abs((brushConfig.elevation ?? 0) - h) < 0.05;
+                            return (
+                              <button
+                                key={h}
+                                onClick={() => {
+                                  setBrushConfig((prev) => ({ ...prev, elevation: h }));
+                                  setBrushTool('paint');
+                                }}
+                                className={`h-6 text-[10px] font-mono tabular-nums rounded-[2px] border transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                    : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                                }`}
+                              >
+                                {h.toFixed(1)}m
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
 
                   {/* 部分塗装全消去 */}
                   <button
@@ -14822,7 +17287,7 @@ export default function App() {
               <div className="grid grid-cols-2 gap-1">
                 <button
                   onClick={() => setShowcaseCameraMode('fixed')}
-                  className={moduleBtn(showcaseCameraMode === 'fixed')}
+                  className={`${moduleBtn(showcaseCameraMode === 'fixed')} col-span-2`}
                 >
                   <Compass size={12} /> {t.showcasePanel.camFixed}
                 </button>
@@ -14833,16 +17298,22 @@ export default function App() {
                   <Video size={12} /> {t.showcasePanel.camOrbit}
                 </button>
                 <button
+                  onClick={() => setShowcaseCameraMode('followActor')}
+                  className={moduleBtn(showcaseCameraMode === 'followActor')}
+                >
+                  <Crosshair size={12} /> {t.showcasePanel.camFollow}
+                </button>
+                <button
                   onClick={() => setShowcaseCameraMode('lowDrone')}
                   className={moduleBtn(showcaseCameraMode === 'lowDrone')}
                 >
                   <Navigation size={12} /> {t.showcasePanel.camLow}
                 </button>
                 <button
-                  onClick={() => setShowcaseCameraMode('followActor')}
-                  className={moduleBtn(showcaseCameraMode === 'followActor')}
+                  onClick={() => setShowcaseCameraMode('lowDroneWide')}
+                  className={moduleBtn(showcaseCameraMode === 'lowDroneWide')}
                 >
-                  <Crosshair size={12} /> {t.showcasePanel.camFollow}
+                  <Route size={12} /> {t.showcasePanel.camLowWide}
                 </button>
               </div>
 
@@ -14921,44 +17392,131 @@ export default function App() {
                 </div>
               )}
 
-              {showcaseCameraMode === 'lowDrone' && (
-                <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.lowAltitude}</span>
-                    <input
-                      type="range"
-                      min="1.2"
-                      max="6.0"
-                      step="0.1"
-                      value={droneConfig.lowHeight}
-                      onChange={(e) =>
-                        setDroneConfig((prev) => ({ ...prev, lowHeight: parseFloat(e.target.value) }))
-                      }
-                      className="industrial-slider flex-1"
-                    />
-                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
-                      {droneConfig.lowHeight.toFixed(1)}m
-                    </span>
+              {(showcaseCameraMode === 'lowDrone' || showcaseCameraMode === 'lowDroneWide') && (() => {
+                const isWideTour = showcaseCameraMode === 'lowDroneWide';
+                const tourHeight = isWideTour ? droneConfig.lowWideHeight : droneConfig.lowHeight;
+                const tourSpeed = isWideTour ? droneConfig.lowWideSpeed : droneConfig.lowSpeed;
+                const tourRangeX = isWideTour ? droneConfig.lowWideRangeX : droneConfig.lowRangeX;
+                const tourRangeZ = isWideTour ? droneConfig.lowWideRangeZ : droneConfig.lowRangeZ;
+                const setTourRange = (rx: number, rz: number) => {
+                  setDroneConfig((prev) =>
+                    isWideTour
+                      ? { ...prev, lowWideRangeX: rx, lowWideRangeZ: rz }
+                      : { ...prev, lowRangeX: rx, lowRangeZ: rz }
+                  );
+                };
+                return (
+                  <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.lowAltitude}</span>
+                      <input
+                        type="range"
+                        min="1.2"
+                        max={isWideTour ? '8.0' : '6.0'}
+                        step="0.1"
+                        value={tourHeight}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setDroneConfig((prev) =>
+                            isWideTour ? { ...prev, lowWideHeight: val } : { ...prev, lowHeight: val }
+                          );
+                        }}
+                        className="industrial-slider flex-1"
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-11 text-right">
+                        {tourHeight.toFixed(1)}m
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.speed}</span>
+                      <input
+                        type="range"
+                        min="0.2"
+                        max="2.5"
+                        step="0.05"
+                        value={tourSpeed}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setDroneConfig((prev) =>
+                            isWideTour ? { ...prev, lowWideSpeed: val } : { ...prev, lowSpeed: val }
+                          );
+                        }}
+                        className="industrial-slider flex-1"
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-11 text-right">
+                        {tourSpeed.toFixed(2)}x
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.tourRangeX}</span>
+                      <input
+                        type="range"
+                        min="4.0"
+                        max="32.5"
+                        step="0.5"
+                        value={tourRangeX}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setDroneConfig((prev) =>
+                            isWideTour ? { ...prev, lowWideRangeX: val } : { ...prev, lowRangeX: val }
+                          );
+                        }}
+                        className="industrial-slider flex-1"
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-12 text-right">
+                        ±{tourRangeX.toFixed(1)}m
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-[#9ca3af] w-12 shrink-0">{t.showcasePanel.tourRangeZ}</span>
+                      <input
+                        type="range"
+                        min="4.0"
+                        max="32.5"
+                        step="0.5"
+                        value={tourRangeZ}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setDroneConfig((prev) =>
+                            isWideTour ? { ...prev, lowWideRangeZ: val } : { ...prev, lowRangeZ: val }
+                          );
+                        }}
+                        className="industrial-slider flex-1"
+                      />
+                      <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-12 text-right">
+                        ±{tourRangeZ.toFixed(1)}m
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <span className="text-[10px] text-[#8e95a2] w-12 shrink-0">{t.showcasePanel.tourPresetLabel}</span>
+                      <div className="grid grid-cols-3 gap-1 flex-1">
+                        {[
+                          { label: t.showcasePanel.tourPresetInner, rx: 11.2, rz: 10.6 },
+                          { label: t.showcasePanel.tourPresetOuter, rx: 23.0, rz: 23.0 },
+                          { label: t.showcasePanel.tourPresetFull, rx: 30.0, rz: 30.0 },
+                        ].map((preset) => {
+                          const active =
+                            Math.abs(tourRangeX - preset.rx) < 0.6 &&
+                            Math.abs(tourRangeZ - preset.rz) < 0.6;
+                          return (
+                            <button
+                              key={preset.label}
+                              onClick={() => setTourRange(preset.rx, preset.rz)}
+                              className={`h-6 text-[10px] font-medium rounded-[2px] border transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#2a2e37] text-[#f3f4f6] border-[#d97706]'
+                                  : 'bg-[#13151a] text-[#9ca3af] hover:text-[#e5e7eb] border-[#262932]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#9ca3af] w-11 shrink-0">{t.showcasePanel.speed}</span>
-                    <input
-                      type="range"
-                      min="0.2"
-                      max="2.5"
-                      step="0.05"
-                      value={droneConfig.lowSpeed}
-                      onChange={(e) =>
-                        setDroneConfig((prev) => ({ ...prev, lowSpeed: parseFloat(e.target.value) }))
-                      }
-                      className="industrial-slider flex-1"
-                    />
-                    <span className="text-[10px] font-mono tabular-nums text-[#cfd4dc] w-10 text-right">
-                      {droneConfig.lowSpeed.toFixed(2)}x
-                    </span>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               {showcaseCameraMode === 'followActor' && (
                 <div className="flex flex-col gap-2 pt-1.5 border-t border-[#24272f]">

@@ -97,6 +97,36 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    css: {
+      devSourcemap: false,
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'three',
+        'three/examples/jsm/environments/RoomEnvironment.js',
+        'three/examples/jsm/utils/BufferGeometryUtils.js',
+        '@react-three/fiber',
+        '@react-three/drei',
+        'lucide-react',
+      ],
+    },
+    build: {
+      sourcemap: false,
+      chunkSizeWarningLimit: 1200,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'react-vendor': ['react', 'react-dom'],
+            'three-core': ['three'],
+            'r3f-drei': ['@react-three/fiber', '@react-three/drei'],
+            'lucide-icons': ['lucide-react'],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

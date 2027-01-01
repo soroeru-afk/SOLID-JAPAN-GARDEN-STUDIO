@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" style="background:#0d0e12;color:#e5e7eb;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,9 +11,95 @@
     <meta name="apple-mobile-web-app-title" content="SOLID GARDEN" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      html, body, #root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #0d0e12;
+        color: #e5e7eb;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      #boot-splash {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        width: 100%;
+        height: 100%;
+        text-align: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      #boot-title {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        color: #f3f4f6;
+      }
+      #boot-status {
+        font-size: 12px;
+        color: #9ca3af;
+        max-width: 420px;
+        line-height: 1.6;
+      }
+      #boot-retry {
+        display: none;
+        margin-top: 6px;
+        padding: 8px 16px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #f3f4f6;
+        background: #1f242d;
+        border: 1px solid #d97706;
+        border-radius: 2px;
+        cursor: pointer;
+      }
+      #boot-retry:hover {
+        background: #2a303c;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-splash">
+        <div id="boot-title">SOLID JAPAN GARDEN STUDIO</div>
+        <div id="boot-status">3D環境を読み込んでいます...</div>
+        <button id="boot-retry" type="button" onclick="location.reload()">再読み込み</button>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var shown = false;
+        function showRecovery(msg) {
+          if (window.__APP_MOUNTED__ || shown) return;
+          var statusEl = document.getElementById('boot-status');
+          var retryBtn = document.getElementById('boot-retry');
+          if (!statusEl || !retryBtn) return;
+          shown = true;
+          statusEl.textContent = msg;
+          statusEl.style.color = '#fca5a5';
+          retryBtn.style.display = 'inline-block';
+        }
+        window.addEventListener('error', function (ev) {
+          if (window.__APP_MOUNTED__) return;
+          if (ev && ev.target && ev.target.tagName === 'SCRIPT') {
+            showRecovery('読み込みが一時的に制限されたか混み合っています（Rate exceeded 等）。10〜20秒ほど待ってから「再読み込み」を押してください。');
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function () {
+          if (window.__APP_MOUNTED__) return;
+          showRecovery('読み込みに失敗しました（アクセス集中または通信制限）。少し時間を置いてから「再読み込み」を押してください。');
+        });
+        setTimeout(function () {
+          if (!window.__APP_MOUNTED__) {
+            showRecovery('読み込みに時間がかかっています。通信制限（Rate exceeded）がかかっている場合は、15秒ほど待ってから「再読み込み」を押してください。');
+          }
+        }, 14000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

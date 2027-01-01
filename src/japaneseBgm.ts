@@ -460,3 +460,64 @@ export class JapaneseGardenBgmEngine {
     }
   }
 }
+
+let bellAudioCtx: AudioContext | null = null;
+
+export function playTempleBellChime(volume = 0.38): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!bellAudioCtx) {
+      bellAudioCtx = new AudioCtx();
+    }
+    const ctx = bellAudioCtx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime + 0.01;
+    const master = ctx.createGain();
+    const vol = Math.max(0.05, Math.min(1, volume));
+    master.gain.setValueAtTime(vol * 0.55, now);
+    master.connect(ctx.destination);
+
+    // 梵鐘の低音と独特のうなり（倍音構成）
+    const partials: { freq: number; gain: number; decay: number; detune?: number }[] = [
+      { freq: 116.5, gain: 0.55, decay: 4.8 },
+      { freq: 117.8, gain: 0.38, decay: 4.6 },
+      { freq: 233.5, gain: 0.24, decay: 3.6 },
+      { freq: 349.0, gain: 0.14, decay: 2.4 },
+      { freq: 582.0, gain: 0.07, decay: 1.5 },
+    ];
+
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(p.gain, now + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      osc.stop(now + p.decay + 0.05);
+    }
+
+    // 撞木が当たる瞬間の重厚な打音
+    const thumpOsc = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thumpOsc.type = 'triangle';
+    thumpOsc.frequency.setValueAtTime(84, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+    thumpGain.gain.setValueAtTime(0.32, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(master);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.18);
+  } catch {
+    // 音声コンテキスト初期化失敗時はサイレントに継続
+  }
+}
+

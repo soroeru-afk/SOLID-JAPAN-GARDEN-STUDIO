@@ -83,10 +83,16 @@ export type ObjType =
   | 'hatago'
   | 'mago'
   | 'komatsunagi'
-  | 'umatsunagiIshi';
+  | 'umatsunagiIshi'
+  | 'sanmon'
+  | 'shoro'
+  | 'bousan'
+  | 'kashi'
+  | 'watashiba'
+  | 'funayado';
 
 export type ViewMode = 'top' | '3d' | 'street';
-export type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
+export type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'lowDroneWide' | 'followActor';
 export type FollowAngle = 'back' | 'sideLeft' | 'sideRight' | 'front';
 export type BuiltinBgmTrack = 'koto' | 'springTide' | 'rainEdo' | 'eveningRests' | 'cherryWood';
 
@@ -185,6 +191,12 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     mago: '馬子（駄馬引き）',
     komatsunagi: '駒つなぎ柵',
     umatsunagiIshi: '馬つなぎ石',
+    sanmon: '寺の山門',
+    shoro: '寺の鐘（鐘楼）',
+    bousan: '坊さん（僧侶）',
+    kashi: '河岸（かし）',
+    watashiba: '渡し場（わたしば）',
+    funayado: '船宿（ふなやど）',
   },
   en: {
     tree: 'Round Tree',
@@ -268,6 +280,12 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     mago: 'Packhorse Driver (Mago)',
     komatsunagi: 'Hitching Rail (Komatsunagi)',
     umatsunagiIshi: 'Hitching Stone',
+    sanmon: 'Temple Gate (Sanmon)',
+    shoro: 'Temple Bell Tower (Shoro)',
+    bousan: 'Buddhist Monk (Bousan)',
+    kashi: 'River Quay (Kashi)',
+    watashiba: 'Ferry Landing (Watashiba)',
+    funayado: 'Boathouse Inn (Funayado)',
   },
 };
 
@@ -289,12 +307,14 @@ export const SHOWCASE_CAMERA_LABELS_I18N: Record<AppLang, Record<ShowcaseCameraM
     fixed: '固定・自由操作',
     orbitDrone: '中心周回ドローン',
     lowDrone: '地上目線ツアー',
+    lowDroneWide: '広域地上ツアー',
     followActor: 'キャラ追従カメラ',
   },
   en: {
     fixed: 'Manual Orbit',
     orbitDrone: 'Orbit Drone',
     lowDrone: 'Low-Level Tour',
+    lowDroneWide: 'Wide Ground Tour',
     followActor: 'Follow Actor',
   },
 };
@@ -436,7 +456,15 @@ const JA_TEXT = {
   hud: {
     view: '視点',
     mode: 'モード',
-    groundEraser: (size: number) => `地面消しゴム (${size}×${size}m)`,
+    groundEraser: '地面消しゴム（左ドラッグで四角範囲消去）',
+    groundSelect: (count: number) =>
+      count > 0 ? `範囲選択 (斜めドラッグ · ${count}マス選択中)` : '範囲選択（左ドラッグで四角く囲む）',
+    groundRectDrag: (w: number, d: number, count: number) =>
+      `四角範囲選択: ${w}×${d}m (${count}マス)`,
+    groundRectErase: (w: number, d: number, count: number) =>
+      `四角範囲消去: ${w}×${d}m (${count}マス)`,
+    groundEnclosure: (count: number) =>
+      count > 0 ? `塀の内側を選択 (${count}マス選択中)` : '塀の内側を選択（囲まれた内側をクリック）',
     groundPaint: (tex: string, size: number) => `地面ペイント: ${tex} (${size}×${size}m)`,
     boxSelect: '範囲選択（左ドラッグで囲む）',
     placeMode: (name: string) => `配置: ${name}`,
@@ -538,6 +566,8 @@ const JA_TEXT = {
     camOrbitTitle: '庭園の中心を基準にゆっくり周回飛行',
     camLow: '地上ツアー',
     camLowTitle: '地上目線に近い低空で庭園内をドラマチックに巡回',
+    camLowWide: '広域ツアー',
+    camLowWideTitle: '海鼠壁の外周を含む広い範囲を地上目線で巡回',
     camFollow: '追従撮影',
     camFollowTitle: '選択したキャラクターや馬を追従撮影',
     noActors: '人物・馬なし',
@@ -614,21 +644,44 @@ const JA_TEXT = {
   },
   ground: {
     baseHeading: '地面全体の設定（下地ベース）',
+    selectionTargetHeading: (n: number) => `選択範囲に適用 (${n} マス)`,
     reset: '初期化',
-    resetTitle: '下地の質感・色・明るさを初期値に戻す',
+    resetTitle: '下地の質感・色・明るさ・高さを初期値に戻す',
     texture: '質感',
     color: '色調',
     brightness: '明るさ',
+    baseElevation: '全体の高さ',
     localHeading: '部分カスタマイズ（塗り分け）',
     cellsCount: (n: number) => `${n} マス`,
     paintBtn: '部分ペイント',
+    selectBtn: '範囲選択',
+    enclosureBtn: '塀の内側',
     eraserBtn: '消しゴム',
     backToSelectBtn: '選択・移動モードへ戻る (Esc)',
+    selectHint: '盤面をクリックして斜めにドラッグすると、自由な大きさの四角形で範囲選択できます（クリックで1マス、Shift+ドラッグで追加）。',
+    eraserHint: '盤面をクリックして斜めにドラッグすると、囲んだ四角範囲の塗装・盛土をまとめて消去して下地に戻します（クリックで1マス消去）。',
+    enclosureHint: '海鼠壁・竹垣・木戸などで囲まれた内側の地面をクリックすると、その内側だけをまとめて選択します（Shiftで追加・解除）。',
+    enclosureNotEnclosed: '壁や塀で完全に囲まれていない箇所があるため内側を特定できませんでした。出入口を壁・竹垣・木戸・山門などで閉じるか、「範囲選択」をご利用ください。',
+    selectedMoveHint: '選択範囲の質感・色調・高さを下や上のパネルで変更できます。塗装済みタイル上をドラッグで移動（Ctrl+ドラッグでコピー）',
+    selectedHeading: (n: number) => `選択中のエリア (${n} マス)`,
+    expandEnclosure: '塀の内側へ',
+    expandEnclosureTitle: '選択中の位置から壁・塀で囲まれた内側全体をまとめて選択',
+    selectConnected: '連結選択',
+    selectConnectedTitle: '選択中のタイルと隣接してつながっている盛土・タイルをまとめて選択',
+    selectMounds: '盛土全選択',
+    selectMoundsTitle: '高さが付いている盛土タイルをすべて選択',
+    clearSelection: '選択解除',
+    selectedHeight: '高さ変更',
+    mixedHeight: (min: number, max: number) => `混在 ${min.toFixed(1)}〜${max.toFixed(1)}m`,
+    selectedTexture: '質感変更',
+    selectedColor: '色調変更',
+    deleteSelectedTiles: (n: number) => `下地に戻す (${n})`,
     brushSize: '範囲サイズ',
     brushTexture: '塗る質感',
     copyBase: '全体設定を引用',
-    copyBaseTitle: '全体設定の質感・色・明るさをブラシへコピー',
+    copyBaseTitle: '全体設定の質感・色・明るさ・高さをブラシへコピー',
     brushColor: '塗る色調',
+    brushElevation: '盛土の高さ',
     clearTiles: '部分塗装をすべて消去',
     backdropHeading: '地上の下（背景モノトーン）',
     tone: '濃度',
@@ -640,6 +693,7 @@ const JA_TEXT = {
     camFixed: '固定・自由操作',
     camOrbit: '中心周回ドローン',
     camLow: '地上目線ツアー',
+    camLowWide: '広域地上ツアー',
     camFollow: 'キャラ追従',
     manualHint: '左ドラッグで回転・右ドラッグで移動・ホイールでズーム。下の視点プリセットも使用できます。',
     presetStreet: '地上目線',
@@ -649,6 +703,12 @@ const JA_TEXT = {
     radius: '半径',
     speed: '速度',
     lowAltitude: '低空高',
+    tourRangeX: '左右範囲',
+    tourRangeZ: '前後範囲',
+    tourPresetLabel: '範囲目安',
+    tourPresetInner: '庭園内',
+    tourPresetOuter: '外周含む',
+    tourPresetFull: '敷地全域',
     noActors: '庭園内に人物または馬が配置されていません。',
     target: '対象',
     angle: '視点',
@@ -951,7 +1011,15 @@ const EN_TEXT: UiTextDictionary = {
   hud: {
     view: 'VIEW',
     mode: 'MODE',
-    groundEraser: (size: number) => `Ground Eraser (${size}×${size}m)`,
+    groundEraser: 'Ground Eraser (Drag rect to erase)',
+    groundSelect: (count: number) =>
+      count > 0 ? `Rect Select (Drag · ${count} selected)` : 'Rect Select (Drag diagonally on ground)',
+    groundRectDrag: (w: number, d: number, count: number) =>
+      `Rect Select: ${w}×${d}m (${count} cells)`,
+    groundRectErase: (w: number, d: number, count: number) =>
+      `Rect Erase: ${w}×${d}m (${count} cells)`,
+    groundEnclosure: (count: number) =>
+      count > 0 ? `Inside Walls (${count} selected)` : 'Inside Walls (Click inside enclosure)',
     groundPaint: (tex: string, size: number) => `Ground Paint: ${tex} (${size}×${size}m)`,
     boxSelect: 'Box Select (Left-drag to enclose)',
     placeMode: (name: string) => `Place: ${name}`,
@@ -1053,6 +1121,8 @@ const EN_TEXT: UiTextDictionary = {
     camOrbitTitle: 'Slow circular drone orbit around garden center',
     camLow: 'Low Tour',
     camLowTitle: 'Dramatic low-altitude tour near eye level',
+    camLowWide: 'Wide Tour',
+    camLowWideTitle: 'Wide low-altitude tour sweeping outside the perimeter walls',
     camFollow: 'Follow',
     camFollowTitle: 'Follow selected character or horse',
     noActors: 'No actors',
@@ -1129,21 +1199,44 @@ const EN_TEXT: UiTextDictionary = {
   },
   ground: {
     baseHeading: 'Base Ground Settings',
+    selectionTargetHeading: (n: number) => `Apply to Selection (${n})`,
     reset: 'Reset',
-    resetTitle: 'Reset base ground texture, color & brightness',
+    resetTitle: 'Reset base ground texture, color, brightness & elevation',
     texture: 'Texture',
     color: 'Color',
     brightness: 'Light',
+    baseElevation: 'Base Elev.',
     localHeading: 'Local Paint Brush',
     cellsCount: (n: number) => `${n} cells`,
     paintBtn: 'Paint',
+    selectBtn: 'Brush Select',
+    enclosureBtn: 'Inside Walls',
     eraserBtn: 'Eraser',
     backToSelectBtn: 'Back to Select / Move (Esc)',
+    selectHint: 'Click and drag diagonally on the ground to select any rectangular area (click for 1 cell, Shift+drag to add).',
+    eraserHint: 'Click and drag diagonally on the ground to erase painted tiles and mounds inside the rectangle (click for 1 cell).',
+    enclosureHint: 'Click inside an area enclosed by walls, bamboo fences, or gates to select the interior (Shift to add/toggle).',
+    enclosureNotEnclosed: 'Could not detect a closed perimeter here. Close gaps with walls, fences, or gates, or use Brush Select.',
+    selectedMoveHint: 'Change texture, color, brightness or height for selected cells. Drag painted tiles to move (Ctrl+drag to copy).',
+    selectedHeading: (n: number) => `Selected Area (${n})`,
+    expandEnclosure: 'Inside Walls',
+    expandEnclosureTitle: 'Expand selection to the interior enclosed by walls and fences',
+    selectConnected: 'Connected',
+    selectConnectedTitle: 'Select adjacent connected mounds or tiles',
+    selectMounds: 'All Mounds',
+    selectMoundsTitle: 'Select all elevated mound tiles (> 0m)',
+    clearSelection: 'Deselect',
+    selectedHeight: 'Height',
+    mixedHeight: (min: number, max: number) => `Mixed ${min.toFixed(1)}-${max.toFixed(1)}m`,
+    selectedTexture: 'Texture',
+    selectedColor: 'Color',
+    deleteSelectedTiles: (n: number) => `Revert to Base (${n})`,
     brushSize: 'Brush Size',
     brushTexture: 'Brush Texture',
     copyBase: 'Copy Base',
-    copyBaseTitle: 'Copy base ground texture, color & brightness to brush',
+    copyBaseTitle: 'Copy base ground texture, color, brightness & elevation to brush',
     brushColor: 'Brush Color',
+    brushElevation: 'Mound Height',
     clearTiles: 'Clear All Painted Tiles',
     backdropHeading: 'Underground Backdrop Tone',
     tone: 'Tone',
@@ -1155,6 +1248,7 @@ const EN_TEXT: UiTextDictionary = {
     camFixed: 'Manual Orbit',
     camOrbit: 'Orbit Drone',
     camLow: 'Low-Level Tour',
+    camLowWide: 'Wide Ground Tour',
     camFollow: 'Follow Actor',
     manualHint:
       'Left-drag to orbit, right-drag to pan, scroll to zoom. Quick view presets available below.',
@@ -1165,6 +1259,12 @@ const EN_TEXT: UiTextDictionary = {
     radius: 'Radius',
     speed: 'Speed',
     lowAltitude: 'Altitude',
+    tourRangeX: 'Range X',
+    tourRangeZ: 'Range Z',
+    tourPresetLabel: 'Range',
+    tourPresetInner: 'Inner',
+    tourPresetOuter: 'Outer',
+    tourPresetFull: 'Full Site',
     noActors: 'No characters or horses placed in the garden.',
     target: 'Target',
     angle: 'Angle',
