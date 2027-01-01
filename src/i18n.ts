@@ -50,7 +50,25 @@ export type ObjType =
   | 'doshin'
   | 'okappiki'
   | 'kidoban'
-  | 'yomawari';
+  | 'yomawari'
+  | 'ronin'
+  | 'machiisha'
+  | 'gyoshonin'
+  | 'hikyaku'
+  | 'hayakago'
+  | 'shokunin'
+  | 'akutokuShonin'
+  | 'akudaikan'
+  | 'komedawara'
+  | 'sendo'
+  | 'rojinMale'
+  | 'rojinFemale'
+  | 'mizuchayaGirl'
+  | 'geisha'
+  | 'oiran'
+  | 'ojochu'
+  | 'onnakamiyui'
+  | 'ojosama';
 
 export type ViewMode = 'top' | '3d' | 'street';
 export type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
@@ -119,6 +137,24 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     okappiki: '岡っ引き',
     kidoban: '木戸番',
     yomawari: '夜回り',
+    ronin: '浪人',
+    machiisha: '町医者',
+    gyoshonin: '行商人・物売り',
+    hikyaku: '飛脚（早飛脚）',
+    hayakago: '早駕籠と駕籠かき',
+    shokunin: '職人',
+    akutokuShonin: '悪徳商人',
+    akudaikan: '悪代官',
+    komedawara: '米俵',
+    sendo: '船頭（船漕ぎ）',
+    rojinMale: '老人（男）',
+    rojinFemale: '老人（女）',
+    mizuchayaGirl: '水茶屋の看板娘',
+    geisha: '芸者',
+    oiran: '花魁・遊女',
+    ojochu: 'お女中・腰元',
+    onnakamiyui: '女髪結い',
+    ojosama: 'お姫様Ⅱ・お嬢様',
   },
   en: {
     tree: 'Round Tree',
@@ -169,6 +205,24 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     okappiki: 'Okappiki Deputy',
     kidoban: 'Ward Gatekeeper',
     yomawari: 'Night Watchman',
+    ronin: 'Ronin',
+    machiisha: 'Town Doctor',
+    gyoshonin: 'Peddler',
+    hikyaku: 'Express Courier',
+    hayakago: 'Express Palanquin',
+    shokunin: 'Craftsman',
+    akutokuShonin: 'Corrupt Merchant',
+    akudaikan: 'Corrupt Magistrate',
+    komedawara: 'Rice Bales',
+    sendo: 'Boatman',
+    rojinMale: 'Elder (Man)',
+    rojinFemale: 'Elder (Woman)',
+    mizuchayaGirl: 'Teahouse Maiden',
+    geisha: 'Geisha',
+    oiran: 'Oiran Courtesan',
+    ojochu: 'Attendant Maiden',
+    onnakamiyui: 'Hairstylist',
+    ojosama: 'Princess II / Young Lady',
   },
 };
 
@@ -328,6 +382,8 @@ const JA_TEXT = {
     guideWinBtn: 'ガイド線',
     guideWinBtnTitle: '縦線・横線・井桁ガイドラインの管理・配置ウィンドウを開閉',
     placingBadge: (name: string) => `配置中: ${name}`,
+    rotateLeft90Title: '配置向きを左へ90°回転 (Shift+R)',
+    rotateRight90Title: '配置向きを右へ90°回転 (R)',
     cancelPlaceTitle: '配置モードを解除',
     placingGuideBadge: (name: string) => `ガイド配置中: ${name}`,
     cancelGuidePlaceTitle: 'ガイド配置モードを解除',
@@ -400,6 +456,10 @@ const JA_TEXT = {
   },
   palette: {
     title: '配置パレット別窓',
+    layoutVertical: '縦',
+    layoutHorizontal: '横',
+    layoutVerticalTitle: '配置パレットを縦長表示に切り替え',
+    layoutHorizontalTitle: '配置パレットを横に広げて表示に切り替え',
     expand: '展開',
     collapse: '折りたたみ',
     close: '別窓を閉じる',
@@ -416,10 +476,10 @@ const JA_TEXT = {
     guidePlaceCont: '[左クリック] ガイド線を連続配置 / [右クリック・Esc] 配置終了',
     guidePlaceOnce: '[左クリック] ガイド線を配置して移動へ / [Shift+左] 連続配置 / [Esc] 解除',
     guideEditIdle: '[左ドラッグ(ガイド線)] ガイド線移動 / [左ドラッグ(盤面)] 視点操作 / [Delete] 選択ガイド削除 / [Esc] 終了',
-    placeCont: '[左クリック] 連続配置 / [右クリック・Esc] 配置終了',
-    placeOnce: '[左クリック] 配置して自動解除 / [Shift+左] 連続配置 / [右クリック・Esc] 解除',
-    topIdle: '[左ドラッグ(物体)] 移動 / [Shift+左] 複数選択 / [左ドラッグ(盤面)] マップ移動 / [Delete] 削除',
-    orbitIdle: '[左ドラッグ(物体)] 移動 / [Shift+左] 複数選択 / [左ドラッグ(盤面)] 視点回転 / [Delete] 削除',
+    placeCont: '[左クリック] 連続配置 / [R / Shift+R] 90°回転 / [右クリック・Esc] 配置終了',
+    placeOnce: '[左クリック] 配置して自動解除 / [R / Shift+R] 90°回転 / [Shift+左] 連続配置 / [Esc] 解除',
+    topIdle: '[左ドラッグ(物体)] 移動 / [R / Shift+R] 選択を90°回転 / [Shift+左] 複数選択 / [Delete] 削除',
+    orbitIdle: '[左ドラッグ(物体)] 移動 / [R / Shift+R] 選択を90°回転 / [Shift+左] 複数選択 / [Delete] 削除',
   },
   showcaseDock: {
     pause: '一時停止',
@@ -837,6 +897,8 @@ const EN_TEXT: UiTextDictionary = {
     guideWinBtn: 'Guide Lines',
     guideWinBtnTitle: 'Open or close the Guide Lines window (Vertical / Horizontal / Igeta #)',
     placingBadge: (name: string) => `Placing: ${name}`,
+    rotateLeft90Title: 'Rotate placement -90° (Shift+R)',
+    rotateRight90Title: 'Rotate placement +90° (R)',
     cancelPlaceTitle: 'Exit placement mode',
     placingGuideBadge: (name: string) => `Placing Guide: ${name}`,
     cancelGuidePlaceTitle: 'Exit guide placement mode',
@@ -909,6 +971,10 @@ const EN_TEXT: UiTextDictionary = {
   },
   palette: {
     title: 'Placement Palette',
+    layoutVertical: 'Vertical',
+    layoutHorizontal: 'Wide',
+    layoutVerticalTitle: 'Switch palette to vertical column layout',
+    layoutHorizontalTitle: 'Switch palette to wide horizontal layout',
     expand: 'Expand',
     collapse: 'Collapse',
     close: 'Close Palette',
@@ -925,10 +991,10 @@ const EN_TEXT: UiTextDictionary = {
     guidePlaceCont: '[Left-Click] Place Guides Continuously · [Right-Click / Esc] Exit',
     guidePlaceOnce: '[Left-Click] Place Guide & Edit · [Shift+Left] Continuous · [Esc] Exit',
     guideEditIdle: '[Drag Guide] Move Guide · [Drag Ground] Orbit · [Delete] Remove Selected Guide · [Esc] Finish',
-    placeCont: '[Left-Click] Place Continuously · [Right-Click / Esc] Finish',
-    placeOnce: '[Left-Click] Place Once · [Shift+Left] Continuous · [Right-Click / Esc] Exit',
-    topIdle: '[Drag Object] Move · [Shift+Click] Multi-Select · [Drag Ground] Pan Map · [Delete] Delete',
-    orbitIdle: '[Drag Object] Move · [Shift+Click] Multi-Select · [Drag Ground] Orbit · [Delete] Delete',
+    placeCont: '[Left-Click] Place Continuously · [R / Shift+R] Rotate 90° · [Right-Click / Esc] Finish',
+    placeOnce: '[Left-Click] Place Once · [R / Shift+R] Rotate 90° · [Shift+Left] Continuous · [Esc] Exit',
+    topIdle: '[Drag Object] Move · [R / Shift+R] Rotate 90° · [Shift+Click] Multi-Select · [Delete] Delete',
+    orbitIdle: '[Drag Object] Move · [R / Shift+R] Rotate 90° · [Shift+Click] Multi-Select · [Delete] Delete',
   },
   showcaseDock: {
     pause: 'Pause',

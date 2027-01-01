@@ -17,7 +17,10 @@ import {
   History, Pin, LocateFixed, BookmarkCheck, BookmarkPlus, Pencil, Check, ArrowUp, ArrowDown, CopyPlus,
   Folder, FolderCheck, ExternalLink,
   Bell, DoorOpen, ShieldAlert, Warehouse, Ship, Sailboat, Anchor, Trees, Columns2, Disc,
-  Store, Utensils, Tent, LampCeiling, Soup, Package, ShoppingCart, Wind
+  Store, Utensils, Tent, LampCeiling, Soup, Package, ShoppingCart, Wind,
+  Stethoscope, ShoppingBag, Footprints, Users, Hammer, Coins, Gavel, Wheat,
+  StretchHorizontal, StretchVertical,
+  Coffee, Sparkles, Scissors, Umbrella, Flower, HeartHandshake
 } from 'lucide-react';
 import {
   loadPatternsFromIndexedDb,
@@ -123,7 +126,25 @@ type ObjType =
   | 'doshin'
   | 'okappiki'
   | 'kidoban'
-  | 'yomawari';
+  | 'yomawari'
+  | 'ronin'
+  | 'machiisha'
+  | 'gyoshonin'
+  | 'hikyaku'
+  | 'hayakago'
+  | 'shokunin'
+  | 'akutokuShonin'
+  | 'akudaikan'
+  | 'komedawara'
+  | 'sendo'
+  | 'rojinMale'
+  | 'rojinFemale'
+  | 'mizuchayaGirl'
+  | 'geisha'
+  | 'oiran'
+  | 'ojochu'
+  | 'onnakamiyui'
+  | 'ojosama';
 
 const SITE_TILE_MIN = -34;
 const SITE_TILE_MAX = 33;
@@ -252,6 +273,24 @@ const ITEM_NAMES: Record<ObjType, string> = {
   okappiki: '岡っ引き',
   kidoban: '木戸番',
   yomawari: '夜回り',
+  ronin: '浪人',
+  machiisha: '町医者',
+  gyoshonin: '行商人・物売り',
+  hikyaku: '飛脚（早飛脚）',
+  hayakago: '早駕籠と駕籠かき',
+  shokunin: '職人',
+  akutokuShonin: '悪徳商人',
+  akudaikan: '悪代官',
+  komedawara: '米俵',
+  sendo: '船頭（船漕ぎ）',
+  rojinMale: '老人（男）',
+  rojinFemale: '老人（女）',
+  mizuchayaGirl: '水茶屋の看板娘',
+  geisha: '芸者',
+  oiran: '花魁・遊女',
+  ojochu: 'お女中・腰元',
+  onnakamiyui: '女髪結い',
+  ojosama: 'お姫様Ⅱ・お嬢様',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -283,6 +322,23 @@ const ACTOR_TYPES = new Set<ObjType>([
   'okappiki',
   'kidoban',
   'yomawari',
+  'ronin',
+  'machiisha',
+  'gyoshonin',
+  'hikyaku',
+  'hayakago',
+  'shokunin',
+  'akutokuShonin',
+  'akudaikan',
+  'sendo',
+  'rojinMale',
+  'rojinFemale',
+  'mizuchayaGirl',
+  'geisha',
+  'oiran',
+  'ojochu',
+  'onnakamiyui',
+  'ojosama',
 ]);
 
 const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
@@ -340,6 +396,24 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'okappiki',
   'kidoban',
   'yomawari',
+  'ronin',
+  'machiisha',
+  'gyoshonin',
+  'hikyaku',
+  'hayakago',
+  'shokunin',
+  'akutokuShonin',
+  'akudaikan',
+  'komedawara',
+  'sendo',
+  'rojinMale',
+  'rojinFemale',
+  'mizuchayaGirl',
+  'geisha',
+  'oiran',
+  'ojochu',
+  'onnakamiyui',
+  'ojosama',
 ]);
 
 const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja']);
@@ -350,9 +424,18 @@ const _camGoalLook = new THREE.Vector3();
 
 function getDefaultMotionForType(type: ObjType, kind: MotionKind = 'none'): ObjectMotionConfig {
   const isHorse = type === 'horse';
+  const defaultSpeed = isHorse
+    ? 2.4
+    : type === 'hikyaku'
+      ? 1.85
+      : type === 'hayakago'
+        ? 1.6
+        : type === 'rojinMale' || type === 'rojinFemale' || type === 'oiran'
+          ? 0.85
+          : 1.15;
   return {
     kind,
-    speed: isHorse ? 2.4 : 1.15,
+    speed: defaultSpeed,
     zoneHalfW: isHorse ? 5.5 : 3.5,
     zoneHalfD: isHorse ? 5.5 : 3.5,
     waypoints: [],
@@ -365,12 +448,20 @@ function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig |
   const obj = raw as Record<string, unknown>;
   const kind: MotionKind =
     obj.kind === 'patrol' || obj.kind === 'route' || obj.kind === 'none' ? obj.kind : 'none';
+  const fallbackSpeed =
+    type === 'horse'
+      ? 2.4
+      : type === 'hikyaku'
+        ? 1.85
+        : type === 'hayakago'
+          ? 1.6
+          : type === 'rojinMale' || type === 'rojinFemale' || type === 'oiran'
+            ? 0.85
+            : 1.15;
   const speed =
     typeof obj.speed === 'number' && Number.isFinite(obj.speed)
       ? Math.max(0.3, Math.min(4.5, obj.speed))
-      : type === 'horse'
-        ? 2.4
-        : 1.15;
+      : fallbackSpeed;
   const zoneHalfW =
     typeof obj.zoneHalfW === 'number' && Number.isFinite(obj.zoneHalfW)
       ? Math.max(1.0, Math.min(30.0, obj.zoneHalfW))
@@ -455,6 +546,8 @@ function getObstacleRadius(type: ObjType, scale: number): number {
       return 0.95 * scale;
     case 'furin':
       return 0.36 * scale;
+    case 'komedawara':
+      return 0.72 * scale;
     default:
       return 0;
   }
@@ -1338,9 +1431,11 @@ function GroundBrushGhost({
 function PlacementGhost({
   type,
   position,
+  rotationY = 0,
 }: {
   type: ObjType;
   position: [number, number, number];
+  rotationY?: number;
 }) {
   const geos = useMemo(() => getGardenGeometries(), []);
   const ghostMat = useMemo(
@@ -1750,12 +1845,156 @@ function PlacementGhost({
             <mesh geometry={geos.izakaya.redLantern} material={wireMat} />
           </>
         );
+      case 'ronin':
+        return (
+          <>
+            <mesh geometry={geos.ronin.hakama} material={ghostMat} />
+            <mesh geometry={geos.ronin.haori} material={ghostMat} />
+            <mesh geometry={geos.ronin.katana} material={wireMat} />
+          </>
+        );
+      case 'machiisha':
+        return (
+          <>
+            <mesh geometry={geos.machiisha.kimono} material={ghostMat} />
+            <mesh geometry={geos.machiisha.jittoku} material={ghostMat} />
+            <mesh geometry={geos.machiisha.medicineBox} material={wireMat} />
+          </>
+        );
+      case 'gyoshonin':
+        return (
+          <>
+            <mesh geometry={geos.gyoshonin.hanten} material={ghostMat} />
+            <mesh geometry={geos.gyoshonin.pole} material={wireMat} />
+            <mesh geometry={geos.gyoshonin.baskets} material={wireMat} />
+          </>
+        );
+      case 'hikyaku':
+        return (
+          <>
+            <mesh geometry={geos.hikyaku.coat} material={ghostMat} />
+            <mesh geometry={geos.hikyaku.pole} material={wireMat} />
+            <mesh geometry={geos.hikyaku.dispatchBox} material={wireMat} />
+          </>
+        );
+      case 'hayakago':
+        return (
+          <>
+            <mesh geometry={geos.hayakago.bearerWear} material={ghostMat} />
+            <mesh geometry={geos.hayakago.kagoFrame} material={ghostMat} />
+            <mesh geometry={geos.hayakago.kagoStraw} material={wireMat} />
+            <mesh geometry={geos.hayakago.poleWood} material={wireMat} />
+          </>
+        );
+      case 'shokunin':
+        return (
+          <>
+            <mesh geometry={geos.shokunin.shirt} material={ghostMat} />
+            <mesh geometry={geos.shokunin.haragake} material={ghostMat} />
+            <mesh geometry={geos.shokunin.toolsWood} material={wireMat} />
+          </>
+        );
+      case 'akutokuShonin':
+        return (
+          <>
+            <mesh geometry={geos.akutokuShonin.kimono} material={ghostMat} />
+            <mesh geometry={geos.akutokuShonin.haori} material={ghostMat} />
+            <mesh geometry={geos.akutokuShonin.bribeBox} material={wireMat} />
+          </>
+        );
+      case 'akudaikan':
+        return (
+          <>
+            <mesh geometry={geos.akudaikan.hakama} material={ghostMat} />
+            <mesh geometry={geos.akudaikan.coat} material={ghostMat} />
+            <mesh geometry={geos.akudaikan.fan} material={wireMat} />
+          </>
+        );
+      case 'komedawara':
+        return (
+          <>
+            <mesh geometry={geos.komedawara.strawBales} material={ghostMat} />
+            <mesh geometry={geos.komedawara.ropes} material={wireMat} />
+          </>
+        );
+      case 'sendo':
+        return (
+          <>
+            <mesh geometry={geos.sendo.hanten} material={ghostMat} />
+            <mesh geometry={geos.sendo.leggings} material={ghostMat} />
+            <mesh geometry={geos.sendo.oarWood} material={wireMat} />
+          </>
+        );
+      case 'rojinMale':
+        return (
+          <>
+            <mesh geometry={geos.rojinMale.kimono} material={ghostMat} />
+            <mesh geometry={geos.rojinMale.vest} material={ghostMat} />
+            <mesh geometry={geos.rojinMale.cane} material={wireMat} />
+          </>
+        );
+      case 'rojinFemale':
+        return (
+          <>
+            <mesh geometry={geos.rojinFemale.kimono} material={ghostMat} />
+            <mesh geometry={geos.rojinFemale.apron} material={ghostMat} />
+            <mesh geometry={geos.rojinFemale.cane} material={wireMat} />
+          </>
+        );
+      case 'mizuchayaGirl':
+        return (
+          <>
+            <mesh geometry={geos.mizuchayaGirl.kimono} material={ghostMat} />
+            <mesh geometry={geos.mizuchayaGirl.apron} material={ghostMat} />
+            <mesh geometry={geos.mizuchayaGirl.tray} material={wireMat} />
+          </>
+        );
+      case 'geisha':
+        return (
+          <>
+            <mesh geometry={geos.geisha.kimono} material={ghostMat} />
+            <mesh geometry={geos.geisha.obiGold} material={wireMat} />
+            <mesh geometry={geos.geisha.shamisenWood} material={wireMat} />
+          </>
+        );
+      case 'oiran':
+        return (
+          <>
+            <mesh geometry={geos.oiran.uchikake} material={ghostMat} />
+            <mesh geometry={geos.oiran.obiGold} material={wireMat} />
+            <mesh geometry={geos.oiran.kanzashi} material={wireMat} />
+          </>
+        );
+      case 'ojochu':
+        return (
+          <>
+            <mesh geometry={geos.ojochu.kimono} material={ghostMat} />
+            <mesh geometry={geos.ojochu.obi} material={ghostMat} />
+            <mesh geometry={geos.ojochu.tray} material={wireMat} />
+          </>
+        );
+      case 'onnakamiyui':
+        return (
+          <>
+            <mesh geometry={geos.onnakamiyui.kimono} material={ghostMat} />
+            <mesh geometry={geos.onnakamiyui.kitBox} material={wireMat} />
+            <mesh geometry={geos.onnakamiyui.comb} material={wireMat} />
+          </>
+        );
+      case 'ojosama':
+        return (
+          <>
+            <mesh geometry={geos.ojosama.kimonoGold} material={ghostMat} />
+            <mesh geometry={geos.ojosama.parasolCanopy} material={wireMat} />
+            <mesh geometry={geos.ojosama.parasolFrame} material={wireMat} />
+          </>
+        );
     }
   };
 
   return (
     <group position={position}>
-      <group scale={previewScale}>{renderMeshes()}</group>
+      <group rotation={[0, rotationY, 0]} scale={previewScale}>{renderMeshes()}</group>
       {/* 地面ターゲット枠 */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
         <ringGeometry args={[0.55, 0.7, 4]} />
@@ -2726,6 +2965,603 @@ function Yomawari({ position, rotation, scale, isDragging, isSelected, onPointer
   );
 }
 
+// 49. 浪人（総髪＋茶羽織＋墨袴＋大小二本差し）
+function Ronin({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().ronin, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.hakama} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.haori} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.katana} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.92, 0.02]}>
+          <boxGeometry args={[0.9, 1.86, 1.06]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 50. 町医者（十徳羽織＋白小袖＋朱漆薬箱＋総髪）
+function Machiisha({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().machiisha, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.jittoku} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.sash} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.medicineBox} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.91, 0.05]}>
+          <boxGeometry args={[0.98, 1.84, 0.88]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 51. 行商人・物売り（藍半纏＋白前掛け＋竹笠＋前後天秤棒の荷籠）
+function Gyoshonin({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().gyoshonin, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.momohiki} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.hanten} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.apron} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.pole} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.baskets} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.goods} material={mats.clothCrimson} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.04, 0.94, 0]}>
+          <boxGeometry args={[0.98, 1.9, 1.92]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 52. 飛脚（早飛脚）（尻端折り短半纏＋白鉢巻＋褌＋肩担ぎ御用状箱）
+function Hikyaku({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hikyaku, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.loincloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.coat} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.pole} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.dispatchBox} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.cord} material={mats.clothCrimson} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.04, 0.91, -0.14]}>
+          <boxGeometry args={[0.92, 1.84, 1.54]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 53. 早駕籠と駕籠かき（前後2名の駕籠かき＋竹編み町早駕籠）
+function Hayakago({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hayakago, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.bearerWear} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.poleWood} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kagoFrame} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.kagoStraw} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.kagoCurtain} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.86, 0]}>
+          <boxGeometry args={[1.12, 1.74, 3.64]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 54. 職人（大工・左官・ねじり鉢巻＋藍腹掛け＋鋸/道具箱）
+function Shokunin({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().shokunin, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.momohiki} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.shirt} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.haragake} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.toolsWood} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.toolsIron} material={mats.ironDark} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.91, 0.02]}>
+          <boxGeometry args={[0.98, 1.84, 1.06]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 55. 悪徳商人（越後屋など）（黒羽織＋茶着物＋金帯＋山吹色の菓子折）
+function AkutokuShonin({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().akutokuShonin, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.haori} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.obi} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.bribeBox} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.gold} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.91, 0.14]}>
+          <boxGeometry args={[0.96, 1.84, 0.94]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 56. 悪代官（深紅袴＋黒漆羽織・金襴裃＋大髷＋開いた金扇）
+function Akudaikan({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().akudaikan, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.hakama} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.coat} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.goldTrim} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.collar} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.katana} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.fan} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.95, 0.04]}>
+          <boxGeometry args={[1.02, 1.92, 0.92]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 57. 米俵（三俵ピラミッド積み・俵縄・桟俵）
+function Komedawara({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().komedawara, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.strawBales} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.endCaps} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.ropes} material={mats.ropeBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.43, 0]}>
+          <boxGeometry args={[1.0, 0.88, 0.9]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 58. 船頭（船漕ぎ）（藍半纏＋股引＋ねじり鉢巻＋長い櫓・棹）
+function Sendo({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().sendo, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.leggings} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.hanten} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.oarWood} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.oarBlade} material={mats.agedCedar} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.04, 0.94, 0.04]}>
+          <boxGeometry args={[0.98, 1.9, 1.15]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 59. 老人（男・ご隠居）（渋着物＋茶ちゃんちゃんこ＋白髪＋髭＋杖）
+function RojinMale({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().rojinMale, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.vest} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hairWhite} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.cane} material={mats.bark} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.02, 0.8, 0.06]}>
+          <boxGeometry args={[0.84, 1.62, 0.72]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 60. 老人（女・おばあさん）（藍着物＋茶前掛け＋白髪丸髷＋杖）
+function RojinFemale({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().rojinFemale, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.apron} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hairWhite} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.cane} material={mats.plank} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[-0.02, 0.76, 0.06]}>
+          <boxGeometry args={[0.8, 1.54, 0.68]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 61. 水茶屋の看板娘（藍着物＋赤前掛け＋白襷＋黒漆お盆・湯呑み2客）
+function MizuchayaGirl({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().mizuchayaGirl, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.apron} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.tray} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.cups} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.82, 0.1]}>
+          <boxGeometry args={[0.8, 1.66, 0.78]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 62. 芸者（紺着物＋朱金お太鼓帯＋抜き衣紋＋島田髷＋三味線）
+function Geisha({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().geisha, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.shoes} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.obiRed} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.obiGold} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.shamisenWood} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shamisenBody} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.85, 0.02]}>
+          <boxGeometry args={[0.84, 1.72, 0.68]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 63. 花魁・遊女（三枚歯黒漆高下駄＋豪華深紅打掛＋前結び俎板帯＋放射状金簪）
+function Oiran({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().oiran, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.geta} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.uchikake} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.kosode} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.obiGold} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.kanzashi} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.97, 0.02]}>
+          <boxGeometry args={[0.98, 1.96, 0.82]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 64. お女中・腰元（藍着物＋朱帯＋白足袋＋朱漆文箱お盆）
+function Ojochu({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().ojochu, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.obi} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.tray} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.8, 0.06]}>
+          <boxGeometry args={[0.74, 1.62, 0.68]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 65. 女髪結い（藍着物＋白襷＋丸髷・木櫛＋黒漆梳道具箱）
+function Onnakamiyui({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().onnakamiyui, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.obi} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.comb} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.kitBox} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[-0.04, 0.82, 0.04]}>
+          <boxGeometry args={[0.92, 1.66, 0.66]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 66. お姫様Ⅱ・お嬢様（金襴＆生成り白振袖＋藍帯＋紅白和傘）
+function Ojosama({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().ojosama, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.shoes} material={mats.lacquer} castShadow receiveShadow />
+      <mesh geometry={geos.kimonoGold} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.kimonoIvory} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.sashIndigo} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.parasolCanopy} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.parasolFrame} material={mats.bambooAged} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0.08, 1.01, 0]}>
+          <boxGeometry args={[1.14, 2.04, 1.06]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 // 24. 駕籠（殿様用大名駕籠）
 function Kago({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
   const [hovered, setHovered] = useState(false);
@@ -3524,6 +4360,23 @@ const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   okappiki: 1.8,
   kidoban: 1.78,
   yomawari: 1.84,
+  ronin: 1.85,
+  machiisha: 1.84,
+  gyoshonin: 1.92,
+  hikyaku: 1.84,
+  hayakago: 1.92,
+  shokunin: 1.84,
+  akutokuShonin: 1.85,
+  akudaikan: 1.92,
+  sendo: 1.8,
+  rojinMale: 1.62,
+  rojinFemale: 1.54,
+  mizuchayaGirl: 1.64,
+  geisha: 1.72,
+  oiran: 1.94,
+  ojochu: 1.62,
+  onnakamiyui: 1.64,
+  ojosama: 2.02,
 };
 
 function ActorHeadMarker({ headTopY }: { headTopY: number }) {
@@ -4888,6 +5741,15 @@ interface GuideLineItem {
 const GUIDE_STORAGE_KEY = 'solid_garden_guides';
 const SHOW_GUIDES_STORAGE_KEY = 'solid_garden_show_guides';
 const SHOW_GRID_STORAGE_KEY = 'solid_garden_show_grid';
+const PALETTE_LAYOUT_STORAGE_KEY = 'solid_garden_palette_layout';
+type PaletteLayout = 'vertical' | 'horizontal';
+function loadInitialPaletteLayout(): PaletteLayout {
+  try {
+    return localStorage.getItem(PALETTE_LAYOUT_STORAGE_KEY) === 'horizontal' ? 'horizontal' : 'vertical';
+  } catch {
+    return 'vertical';
+  }
+}
 const DEFAULT_GUIDE_COLOR = '#22c55e';
 const GUIDE_COLOR_SWATCHES = ['#22c55e', '#ffffff', '#111827', '#f59e0b'] as const;
 const NOOP_RAYCAST = () => {};
@@ -5756,6 +6618,7 @@ export default function App() {
   const [holdingObject, setHoldingObject] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [placingType, setPlacingType] = useState<ObjType | null>(null);
+  const [placingRotDeg, setPlacingRotDeg] = useState<number>(0);
   const [hoverPoint, setHoverPoint] = useState<[number, number, number] | null>(null);
 
   const [groundPaintMode, setGroundPaintMode] = useState<boolean>(false);
@@ -5836,6 +6699,13 @@ export default function App() {
   const [paletteWindowOpen, setPaletteWindowOpen] = useState<boolean>(true);
   const [paletteWindowCollapsed, setPaletteWindowCollapsed] = useState<boolean>(false);
   const [paletteWindowPos, setPaletteWindowPos] = useState<{ x: number; y: number }>({ x: 12, y: 46 });
+  const [paletteLayout, setPaletteLayout] = useState<PaletteLayout>(() => loadInitialPaletteLayout());
+  const paletteLayoutRef = useRef<PaletteLayout>(paletteLayout);
+  paletteLayoutRef.current = paletteLayout;
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
   const [timeOfDay, setTimeOfDay] = useState<'day' | 'evening' | 'night'>('day');
   const [wallColor, setWallColor] = useState<string>('#87cefa');
   const [showWall, setShowWall] = useState<boolean>(true);
@@ -5997,12 +6867,45 @@ export default function App() {
   );
 
   useEffect(() => {
+    const vp = viewportRef.current;
+    const syncViewportSize = () => {
+      if (viewportRef.current) {
+        setViewportSize({
+          width: viewportRef.current.clientWidth,
+          height: viewportRef.current.clientHeight,
+        });
+      }
+    };
+    syncViewportSize();
+    let ro: ResizeObserver | null = null;
+    if (vp && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncViewportSize);
+      ro.observe(vp);
+    }
+    window.addEventListener('resize', syncViewportSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', syncViewportSize);
+    };
+  }, [studioMode, showcaseHideHud]);
+
+  useEffect(() => {
+    safeLocalStorageSet(PALETTE_LAYOUT_STORAGE_KEY, paletteLayout);
+  }, [paletteLayout]);
+
+  useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = paletteDragRef.current;
       if (drag) {
         const vp = viewportRef.current;
-        const maxX = vp ? Math.max(12, vp.clientWidth - 300) : 1000;
-        const maxY = vp ? Math.max(12, vp.clientHeight - 60) : 700;
+        const vpW = vp ? vp.clientWidth : window.innerWidth;
+        const vpH = vp ? vp.clientHeight : window.innerHeight;
+        const pWidth =
+          paletteLayoutRef.current === 'horizontal'
+            ? Math.min(980, Math.max(360, vpW - 24))
+            : 288;
+        const maxX = Math.max(8, vpW - pWidth - 8);
+        const maxY = Math.max(8, vpH - 64);
         const nx = Math.max(8, Math.min(maxX, drag.origX + (e.clientX - drag.startX)));
         const ny = Math.max(8, Math.min(maxY, drag.origY + (e.clientY - drag.startY)));
         setPaletteWindowPos({ x: nx, y: ny });
@@ -8091,6 +8994,31 @@ export default function App() {
     [present, objects, selectedIdSet]
   );
 
+  const rotateSelected90 = useCallback(
+    (deltaDeg: number) => {
+      const movables = objects.filter((o) => selectedIdSet.has(o.id) && !o.locked);
+      if (movables.length === 0) return;
+      if (movables.length === 1) {
+        const target = movables[0];
+        const curDeg = ((Math.round((target.rotation[1] * 180) / Math.PI) % 360) + 360) % 360;
+        const nextDeg = (((curDeg + deltaDeg) % 360) + 360) % 360;
+        const nextRot = (nextDeg * Math.PI) / 180;
+        dispatchHistory({
+          type: 'COMMIT',
+          next: {
+            ...present,
+            objects: objects.map((o) =>
+              o.id === target.id ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] } : o
+            ),
+          },
+        });
+        return;
+      }
+      rotateSelectedGroup(deltaDeg);
+    },
+    [present, objects, selectedIdSet, rotateSelectedGroup]
+  );
+
   // 指定座標へオブジェクトを配置
   const placeObjectAt = useCallback(
     (type: ObjType, x: number, z: number) => {
@@ -8103,12 +9031,13 @@ export default function App() {
         autoHeightSnap && AUTO_CLIMB_TYPES.has(type)
           ? detectHeightRef.current(snappedX, snappedZ, EMPTY_ID_SET, ROOF_CLIMB_TYPES.has(type))
           : 0;
+      const initialRotRad = (((placingRotDeg % 360) + 360) % 360) * (Math.PI / 180);
 
       const newObj: GardenObject = {
         id: Math.random().toString(36).substring(2, 9),
         type,
         position: [snappedX, detectedY, snappedZ],
-        rotation: [0, 0, 0],
+        rotation: [0, initialRotRad, 0],
         scale: baseScale,
         heightScale: 1.0,
         ...(type === 'namakoWall'
@@ -8122,7 +9051,7 @@ export default function App() {
       dispatchHistory({ type: 'COMMIT', next: { ...present, objects: [...objects, newObj] } });
       setSelectedIds([newObj.id]);
     },
-    [present, objects, snapToGrid, autoHeightSnap]
+    [present, objects, snapToGrid, autoHeightSnap, placingRotDeg]
   );
 
   // 地面全体の設定変更（即時コミット）
@@ -8234,6 +9163,18 @@ export default function App() {
         handleRedo();
         return;
       }
+      if (!mod && !e.altKey && e.key.toLowerCase() === 'r' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        if (placingType) {
+          e.preventDefault();
+          setPlacingRotDeg((d) => (d + (e.shiftKey ? 270 : 90)) % 360);
+          return;
+        }
+        if (selectedIds.length > 0 && !groundPaintMode) {
+          e.preventDefault();
+          rotateSelected90(e.shiftKey ? -90 : 90);
+          return;
+        }
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedIds.length > 0 && !groundPaintMode) {
           e.preventDefault();
@@ -8277,6 +9218,7 @@ export default function App() {
     handleRedo,
     deleteSelectedObjects,
     deleteGuide,
+    rotateSelected90,
     selectedIds.length,
     placingType,
     placingGuideKind,
@@ -9391,12 +10333,31 @@ export default function App() {
               {placingType && (
                 <div className="flex items-center gap-1.5 h-7 px-2 bg-[#1e1a14] border border-[#5c4520] rounded-[2px] text-[11px]">
                   <span className="text-[#f59e0b] font-semibold">{t.toolbar.placingBadge(itemNames[placingType])}</span>
+                  <div className="flex items-center gap-0.5 border-l border-[#3e3322] pl-1.5 ml-0.5">
+                    <button
+                      onClick={() => setPlacingRotDeg((d) => (d + 270) % 360)}
+                      className="h-5 px-1.5 text-[10px] font-mono bg-[#191610] hover:bg-[#2a2318] text-[#e5d2ad] border border-[#4a3a21] rounded-[2px] cursor-pointer"
+                      title={t.toolbar.rotateLeft90Title}
+                    >
+                      -90°
+                    </button>
+                    <span className="w-8 text-center text-[10px] font-mono tabular-nums text-[#fbbf24]">
+                      {placingRotDeg}°
+                    </span>
+                    <button
+                      onClick={() => setPlacingRotDeg((d) => (d + 90) % 360)}
+                      className="h-5 px-1.5 text-[10px] font-mono bg-[#191610] hover:bg-[#2a2318] text-[#e5d2ad] border border-[#4a3a21] rounded-[2px] cursor-pointer"
+                      title={t.toolbar.rotateRight90Title}
+                    >
+                      +90°
+                    </button>
+                  </div>
                   <button
                     onClick={() => {
                       setPlacingType(null);
                       setHoverPoint(null);
                     }}
-                    className="text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
+                    className="text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer ml-0.5"
                     title={t.toolbar.cancelPlaceTitle}
                   >
                     <X size={12} />
@@ -10117,7 +11078,13 @@ export default function App() {
             )}
 
             {/* 配置ブラシのゴーストプレビュー */}
-            {placingType && hoverPoint && <PlacementGhost type={placingType} position={hoverPoint} />}
+            {placingType && hoverPoint && (
+              <PlacementGhost
+                type={placingType}
+                position={hoverPoint}
+                rotationY={(placingRotDeg * Math.PI) / 180}
+              />
+            )}
 
             <group
               ref={sceneObjectsGroupRef}
@@ -10323,6 +11290,14 @@ export default function App() {
                   case 'okappiki': rendered = <Okappiki {...props} timeOfDay={timeOfDay} />; break;
                   case 'kidoban': rendered = <Kidoban {...props} timeOfDay={timeOfDay} />; break;
                   case 'yomawari': rendered = <Yomawari {...props} timeOfDay={timeOfDay} />; break;
+                  case 'ronin': rendered = <Ronin {...props} />; break;
+                  case 'machiisha': rendered = <Machiisha {...props} />; break;
+                  case 'gyoshonin': rendered = <Gyoshonin {...props} />; break;
+                  case 'hikyaku': rendered = <Hikyaku {...props} />; break;
+                  case 'hayakago': rendered = <Hayakago {...props} />; break;
+                  case 'shokunin': rendered = <Shokunin {...props} />; break;
+                  case 'akutokuShonin': rendered = <AkutokuShonin {...props} />; break;
+                  case 'akudaikan': rendered = <Akudaikan {...props} />; break;
                   case 'kago': rendered = <Kago {...props} />; break;
                   case 'hashigo': rendered = <Hashigo {...props} />; break;
                   case 'hansho': rendered = <Hansho {...props} />; break;
@@ -10351,6 +11326,16 @@ export default function App() {
                   case 'katsugiYatai': rendered = <KatsugiYatai {...props} timeOfDay={timeOfDay} />; break;
                   case 'furin': rendered = <Furin {...props} />; break;
                   case 'izakaya': rendered = <Izakaya {...props} timeOfDay={timeOfDay} />; break;
+                  case 'komedawara': rendered = <Komedawara {...props} />; break;
+                  case 'sendo': rendered = <Sendo {...props} />; break;
+                  case 'rojinMale': rendered = <RojinMale {...props} />; break;
+                  case 'rojinFemale': rendered = <RojinFemale {...props} />; break;
+                  case 'mizuchayaGirl': rendered = <MizuchayaGirl {...props} />; break;
+                  case 'geisha': rendered = <Geisha {...props} />; break;
+                  case 'oiran': rendered = <Oiran {...props} />; break;
+                  case 'ojochu': rendered = <Ojochu {...props} />; break;
+                  case 'onnakamiyui': rendered = <Onnakamiyui {...props} />; break;
+                  case 'ojosama': rendered = <Ojosama {...props} />; break;
                   default: rendered = null;
                 }
 
@@ -10757,217 +11742,253 @@ export default function App() {
           )}
 
           {/* ドラッグ可能なフローティング配置パレット別窓（設計モード時のみ） */}
-          {studioMode === 'edit' && paletteWindowOpen && (
-            <div
-              data-no-marquee="true"
-              style={{ left: paletteWindowPos.x, top: paletteWindowPos.y }}
-              className="absolute z-20 w-[288px] bg-[#13151a]/95 border border-[#303540] rounded-[2px] shadow-2xl flex flex-col overflow-hidden"
-            >
+          {studioMode === 'edit' && paletteWindowOpen && (() => {
+            const vpW = viewportSize.width;
+            const vpH = viewportSize.height;
+            const paletteWidth =
+              paletteLayout === 'horizontal'
+                ? Math.min(980, Math.max(360, vpW - 24))
+                : 288;
+            const maxLeft = Math.max(8, vpW - paletteWidth - 8);
+            const maxTop = Math.max(8, vpH - (paletteWindowCollapsed ? 44 : 180));
+            const clampedLeft = Math.max(8, Math.min(maxLeft, paletteWindowPos.x));
+            const clampedTop = Math.max(8, Math.min(maxTop, paletteWindowPos.y));
+            const paletteMaxHeight = Math.max(140, vpH - clampedTop - 48);
+
+            const switchPaletteLayout = (nextLayout: PaletteLayout) => {
+              setPaletteLayout(nextLayout);
+              setPaletteWindowCollapsed(false);
+              const nextWidth =
+                nextLayout === 'horizontal'
+                  ? Math.min(980, Math.max(360, vpW - 24))
+                  : 288;
+              const nextMaxX = Math.max(8, vpW - nextWidth - 8);
+              const nextMaxY = Math.max(8, vpH - 180);
+              setPaletteWindowPos((pos) => ({
+                x: Math.max(8, Math.min(nextMaxX, pos.x)),
+                y: Math.max(8, Math.min(nextMaxY, pos.y)),
+              }));
+            };
+
+            const paletteCategories: {
+              key: string;
+              label: string;
+              items: { type: ObjType; icon: React.ReactNode }[];
+            }[] = [
+              {
+                key: 'trees',
+                label: t.palette.catTreesTerrain,
+                items: [
+                  { type: 'tree', icon: <TreeDeciduous size={12} className="shrink-0" /> },
+                  { type: 'coneTree', icon: <TreePine size={12} className="shrink-0" /> },
+                  { type: 'bambooGrove', icon: <Sprout size={12} className="shrink-0" /> },
+                  { type: 'yanagi', icon: <Trees size={12} className="shrink-0" /> },
+                  { type: 'hill', icon: <Mountain size={12} className="shrink-0" /> },
+                ],
+              },
+              {
+                key: 'stones',
+                label: t.palette.catStonesWater,
+                items: [
+                  { type: 'stone', icon: <Hexagon size={12} className="shrink-0" /> },
+                  { type: 'faceStone', icon: <Smile size={12} className="shrink-0" /> },
+                  { type: 'karesansui', icon: <Grid3x3 size={12} className="shrink-0" /> },
+                  { type: 'lantern', icon: <Lamp size={12} className="shrink-0" /> },
+                  { type: 'pond', icon: <Circle size={12} className="shrink-0" /> },
+                  { type: 'river', icon: <Waves size={12} className="shrink-0" /> },
+                  { type: 'suiro', icon: <Columns2 size={12} className="shrink-0" /> },
+                  { type: 'shishiodoshi', icon: <Droplets size={12} className="shrink-0" /> },
+                  { type: 'idobata', icon: <Disc size={12} className="shrink-0" /> },
+                  { type: 'ojizo', icon: <Tent size={12} className="shrink-0" /> },
+                  { type: 'goyoChochin', icon: <LampCeiling size={12} className="shrink-0" /> },
+                ],
+              },
+              {
+                key: 'arch',
+                label: t.palette.catArchPaths,
+                items: [
+                  { type: 'ishidatami', icon: <LayoutGrid size={12} className="shrink-0" /> },
+                  { type: 'bridge', icon: <Box size={12} className="shrink-0" /> },
+                  { type: 'azumaya', icon: <Home size={12} className="shrink-0" /> },
+                  { type: 'bambooFence', icon: <Columns3 size={12} className="shrink-0" /> },
+                  { type: 'namakoWall', icon: <Landmark size={12} className="shrink-0" /> },
+                  { type: 'bukeYashiki', icon: <Building2 size={12} className="shrink-0" /> },
+                  { type: 'nagaya', icon: <Warehouse size={12} className="shrink-0" /> },
+                  { type: 'shoka', icon: <Store size={12} className="shrink-0" /> },
+                  { type: 'izakaya', icon: <Utensils size={12} className="shrink-0" /> },
+                  { type: 'banya', icon: <ShieldAlert size={12} className="shrink-0" /> },
+                  { type: 'kidoGate', icon: <DoorOpen size={12} className="shrink-0" /> },
+                  { type: 'hinomiYagura', icon: <Flame size={12} className="shrink-0" /> },
+                  { type: 'hansho', icon: <Bell size={12} className="shrink-0" /> },
+                ],
+              },
+              {
+                key: 'actors',
+                label: t.palette.catActors,
+                items: [
+                  { type: 'samuraiHat', icon: <User size={12} className="shrink-0" /> },
+                  { type: 'samuraiChonmage', icon: <Swords size={12} className="shrink-0" /> },
+                  { type: 'ronin', icon: <Swords size={12} className="shrink-0" /> },
+                  { type: 'daimyo', icon: <Crown size={12} className="shrink-0" /> },
+                  { type: 'princess', icon: <Flower2 size={12} className="shrink-0" /> },
+                  { type: 'ninja', icon: <EyeOff size={12} className="shrink-0" /> },
+                  { type: 'horse', icon: <Shield size={12} className="shrink-0" /> },
+                  { type: 'doshin', icon: <ShieldAlert size={12} className="shrink-0" /> },
+                  { type: 'okappiki', icon: <Compass size={12} className="shrink-0" /> },
+                  { type: 'kidoban', icon: <DoorOpen size={12} className="shrink-0" /> },
+                  { type: 'yomawari', icon: <Lamp size={12} className="shrink-0" /> },
+                  { type: 'machiisha', icon: <Stethoscope size={12} className="shrink-0" /> },
+                  { type: 'gyoshonin', icon: <ShoppingBag size={12} className="shrink-0" /> },
+                  { type: 'hikyaku', icon: <Footprints size={12} className="shrink-0" /> },
+                  { type: 'hayakago', icon: <Users size={12} className="shrink-0" /> },
+                  { type: 'shokunin', icon: <Hammer size={12} className="shrink-0" /> },
+                  { type: 'akutokuShonin', icon: <Coins size={12} className="shrink-0" /> },
+                  { type: 'akudaikan', icon: <Gavel size={12} className="shrink-0" /> },
+                  { type: 'sendo', icon: <Anchor size={12} className="shrink-0" /> },
+                  { type: 'rojinMale', icon: <User size={12} className="shrink-0" /> },
+                  { type: 'rojinFemale', icon: <HeartHandshake size={12} className="shrink-0" /> },
+                  { type: 'mizuchayaGirl', icon: <Coffee size={12} className="shrink-0" /> },
+                  { type: 'geisha', icon: <Sparkles size={12} className="shrink-0" /> },
+                  { type: 'oiran', icon: <Crown size={12} className="shrink-0" /> },
+                  { type: 'ojochu', icon: <Flower size={12} className="shrink-0" /> },
+                  { type: 'onnakamiyui', icon: <Scissors size={12} className="shrink-0" /> },
+                  { type: 'ojosama', icon: <Umbrella size={12} className="shrink-0" /> },
+                ],
+              },
+              {
+                key: 'props',
+                label: t.palette.catProps,
+                items: [
+                  { type: 'kago', icon: <Archive size={12} className="shrink-0" /> },
+                  { type: 'hashigo', icon: <AlignJustify size={12} className="shrink-0" /> },
+                  { type: 'yakatabune', icon: <Ship size={12} className="shrink-0" /> },
+                  { type: 'watashibune', icon: <Sailboat size={12} className="shrink-0" /> },
+                  { type: 'chokibune', icon: <Anchor size={12} className="shrink-0" /> },
+                  { type: 'sobaYatai', icon: <Soup size={12} className="shrink-0" /> },
+                  { type: 'katsugiYatai', icon: <Package size={12} className="shrink-0" /> },
+                  { type: 'daihachiguruma', icon: <ShoppingCart size={12} className="shrink-0" /> },
+                  { type: 'komedawara', icon: <Wheat size={12} className="shrink-0" /> },
+                  { type: 'furin', icon: <Wind size={12} className="shrink-0" /> },
+                ],
+              },
+            ];
+
+            return (
               <div
-                onPointerDown={startPaletteDrag}
-                className="h-8 px-2.5 bg-[#191c22] border-b border-[#2a2e38] flex items-center justify-between cursor-move select-none"
+                data-no-marquee="true"
+                style={{
+                  left: clampedLeft,
+                  top: clampedTop,
+                  width: paletteWidth,
+                  maxHeight: paletteWindowCollapsed ? undefined : paletteMaxHeight,
+                }}
+                className="absolute z-20 bg-[#13151a]/95 border border-[#303540] rounded-[2px] shadow-2xl flex flex-col overflow-hidden"
               >
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e5e7eb] tracking-wide">
-                  <GripHorizontal size={13} className="text-[#8e95a2]" />
-                  <span>{t.palette.title}</span>
+                <div
+                  onPointerDown={startPaletteDrag}
+                  className="h-8 px-2.5 shrink-0 bg-[#191c22] border-b border-[#2a2e38] flex items-center justify-between gap-2 cursor-move select-none"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold text-[#e5e7eb] tracking-wide">
+                    <GripHorizontal size={13} className="text-[#8e95a2] shrink-0" />
+                    <span className="truncate">{t.palette.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {/* 縦表示 / 横展開 切り替え */}
+                    <div className="flex items-center bg-[#0f1115] border border-[#2c313b] rounded-[2px] p-0.5 gap-0.5">
+                      <button
+                        onClick={() => switchPaletteLayout('vertical')}
+                        className={`h-4 px-1.5 flex items-center gap-1 rounded-[1px] text-[10px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                          paletteLayout === 'vertical'
+                            ? 'bg-[#2a2e37] text-[#f59e0b] border border-[#4a505e]'
+                            : 'text-[#8e95a2] hover:text-[#e5e7eb] border border-transparent'
+                        }`}
+                        title={t.palette.layoutVerticalTitle}
+                      >
+                        <StretchVertical size={10} />
+                        <span>{t.palette.layoutVertical}</span>
+                      </button>
+                      <button
+                        onClick={() => switchPaletteLayout('horizontal')}
+                        className={`h-4 px-1.5 flex items-center gap-1 rounded-[1px] text-[10px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                          paletteLayout === 'horizontal'
+                            ? 'bg-[#2a2e37] text-[#f59e0b] border border-[#4a505e]'
+                            : 'text-[#8e95a2] hover:text-[#e5e7eb] border border-transparent'
+                        }`}
+                        title={t.palette.layoutHorizontalTitle}
+                      >
+                        <StretchHorizontal size={10} />
+                        <span>{t.palette.layoutHorizontal}</span>
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => setPaletteWindowCollapsed((c) => !c)}
+                      className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#20242c] hover:bg-[#2c313b] border border-[#323744] text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
+                      title={paletteWindowCollapsed ? t.palette.expand : t.palette.collapse}
+                    >
+                      {paletteWindowCollapsed ? <Plus size={11} /> : <Minus size={11} />}
+                    </button>
+                    <button
+                      onClick={() => setPaletteWindowOpen(false)}
+                      className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#241a1a] hover:bg-[#382323] border border-[#472d2d] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer"
+                      title={t.palette.close}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => setPaletteWindowCollapsed((c) => !c)}
-                    className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#20242c] hover:bg-[#2c313b] border border-[#323744] text-[#9ca3af] hover:text-[#f3f4f6] cursor-pointer"
-                    title={paletteWindowCollapsed ? t.palette.expand : t.palette.collapse}
-                  >
-                    {paletteWindowCollapsed ? <Plus size={11} /> : <Minus size={11} />}
-                  </button>
-                  <button
-                    onClick={() => setPaletteWindowOpen(false)}
-                    className="w-5 h-5 flex items-center justify-center rounded-[2px] bg-[#241a1a] hover:bg-[#382323] border border-[#472d2d] text-[#cfa0a0] hover:text-[#fca5a5] cursor-pointer"
-                    title={t.palette.close}
-                  >
-                    <X size={11} />
-                  </button>
-                </div>
+
+                {!paletteWindowCollapsed && (
+                  <div className="p-2.5 pb-3 flex-1 min-h-0 overflow-y-auto dark-scrollbar">
+                    {paletteLayout === 'vertical' ? (
+                      <div className="flex flex-col gap-2.5">
+                        {paletteCategories.map((cat) => (
+                          <div key={cat.key} className="flex flex-col gap-1">
+                            <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{cat.label}</span>
+                            <div className="grid grid-cols-2 gap-1">
+                              {cat.items.map((item) => (
+                                <button
+                                  key={item.type}
+                                  onClick={() => togglePlaceType(item.type)}
+                                  className={`${moduleBtn(placingType === item.type)} min-w-0 overflow-hidden`}
+                                  title={itemNames[item.type]}
+                                >
+                                  {item.icon}
+                                  <span className="truncate">{itemNames[item.type]}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col divide-y divide-[#222630]">
+                        {paletteCategories.map((cat) => (
+                          <div key={cat.key} className="py-1.5 first:pt-0 last:pb-0 flex items-start gap-2.5">
+                            <span className="w-[88px] shrink-0 pt-1.5 text-[10px] font-semibold text-[#8e95a2] tracking-wider leading-tight">
+                              {cat.label}
+                            </span>
+                            <div className="flex-1 min-w-0 flex flex-wrap gap-1">
+                              {cat.items.map((item) => (
+                                <button
+                                  key={item.type}
+                                  onClick={() => togglePlaceType(item.type)}
+                                  className={moduleBtn(placingType === item.type)}
+                                  title={itemNames[item.type]}
+                                >
+                                  {item.icon}
+                                  <span>{itemNames[item.type]}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-
-              {!paletteWindowCollapsed && (
-                <div className="p-2.5 flex flex-col gap-2.5 max-h-[calc(100vh-175px)] overflow-y-auto dark-scrollbar">
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catTreesTerrain}</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button onClick={() => togglePlaceType('tree')} className={moduleBtn(placingType === 'tree')}>
-                        <TreeDeciduous size={12} /> {itemNames.tree}
-                      </button>
-                      <button onClick={() => togglePlaceType('coneTree')} className={moduleBtn(placingType === 'coneTree')}>
-                        <TreePine size={12} /> {itemNames.coneTree}
-                      </button>
-                      <button onClick={() => togglePlaceType('bambooGrove')} className={moduleBtn(placingType === 'bambooGrove')}>
-                        <Sprout size={12} /> {itemNames.bambooGrove}
-                      </button>
-                      <button onClick={() => togglePlaceType('yanagi')} className={moduleBtn(placingType === 'yanagi')}>
-                        <Trees size={12} /> {itemNames.yanagi}
-                      </button>
-                      <button onClick={() => togglePlaceType('hill')} className={moduleBtn(placingType === 'hill')}>
-                        <Mountain size={12} /> {itemNames.hill}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catStonesWater}</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button onClick={() => togglePlaceType('stone')} className={moduleBtn(placingType === 'stone')}>
-                        <Hexagon size={12} /> {itemNames.stone}
-                      </button>
-                      <button onClick={() => togglePlaceType('faceStone')} className={moduleBtn(placingType === 'faceStone')}>
-                        <Smile size={12} /> {itemNames.faceStone}
-                      </button>
-                      <button onClick={() => togglePlaceType('karesansui')} className={moduleBtn(placingType === 'karesansui')}>
-                        <Grid3x3 size={12} /> {itemNames.karesansui}
-                      </button>
-                      <button onClick={() => togglePlaceType('lantern')} className={moduleBtn(placingType === 'lantern')}>
-                        <Lamp size={12} /> {itemNames.lantern}
-                      </button>
-                      <button onClick={() => togglePlaceType('pond')} className={moduleBtn(placingType === 'pond')}>
-                        <Circle size={12} /> {itemNames.pond}
-                      </button>
-                      <button onClick={() => togglePlaceType('river')} className={moduleBtn(placingType === 'river')}>
-                        <Waves size={12} /> {itemNames.river}
-                      </button>
-                      <button onClick={() => togglePlaceType('suiro')} className={moduleBtn(placingType === 'suiro')}>
-                        <Columns2 size={12} /> {itemNames.suiro}
-                      </button>
-                      <button onClick={() => togglePlaceType('shishiodoshi')} className={moduleBtn(placingType === 'shishiodoshi')}>
-                        <Droplets size={12} /> {itemNames.shishiodoshi}
-                      </button>
-                      <button onClick={() => togglePlaceType('idobata')} className={moduleBtn(placingType === 'idobata')}>
-                        <Disc size={12} /> {itemNames.idobata}
-                      </button>
-                      <button onClick={() => togglePlaceType('ojizo')} className={moduleBtn(placingType === 'ojizo')}>
-                        <Tent size={12} /> {itemNames.ojizo}
-                      </button>
-                      <button onClick={() => togglePlaceType('goyoChochin')} className={moduleBtn(placingType === 'goyoChochin')}>
-                        <LampCeiling size={12} /> {itemNames.goyoChochin}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catArchPaths}</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button onClick={() => togglePlaceType('ishidatami')} className={moduleBtn(placingType === 'ishidatami')}>
-                        <LayoutGrid size={12} /> {itemNames.ishidatami}
-                      </button>
-                      <button onClick={() => togglePlaceType('bridge')} className={moduleBtn(placingType === 'bridge')}>
-                        <Box size={12} /> {itemNames.bridge}
-                      </button>
-                      <button onClick={() => togglePlaceType('azumaya')} className={moduleBtn(placingType === 'azumaya')}>
-                        <Home size={12} /> {itemNames.azumaya}
-                      </button>
-                      <button onClick={() => togglePlaceType('bambooFence')} className={moduleBtn(placingType === 'bambooFence')}>
-                        <Columns3 size={12} /> {itemNames.bambooFence}
-                      </button>
-                      <button onClick={() => togglePlaceType('namakoWall')} className={moduleBtn(placingType === 'namakoWall')}>
-                        <Landmark size={12} /> {itemNames.namakoWall}
-                      </button>
-                      <button onClick={() => togglePlaceType('bukeYashiki')} className={moduleBtn(placingType === 'bukeYashiki')}>
-                        <Building2 size={12} /> {itemNames.bukeYashiki}
-                      </button>
-                      <button onClick={() => togglePlaceType('nagaya')} className={moduleBtn(placingType === 'nagaya')}>
-                        <Warehouse size={12} /> {itemNames.nagaya}
-                      </button>
-                      <button onClick={() => togglePlaceType('shoka')} className={moduleBtn(placingType === 'shoka')}>
-                        <Store size={12} /> {itemNames.shoka}
-                      </button>
-                      <button onClick={() => togglePlaceType('izakaya')} className={moduleBtn(placingType === 'izakaya')}>
-                        <Utensils size={12} /> {itemNames.izakaya}
-                      </button>
-                      <button onClick={() => togglePlaceType('banya')} className={moduleBtn(placingType === 'banya')}>
-                        <ShieldAlert size={12} /> {itemNames.banya}
-                      </button>
-                      <button onClick={() => togglePlaceType('kidoGate')} className={moduleBtn(placingType === 'kidoGate')}>
-                        <DoorOpen size={12} /> {itemNames.kidoGate}
-                      </button>
-                      <button onClick={() => togglePlaceType('hinomiYagura')} className={moduleBtn(placingType === 'hinomiYagura')}>
-                        <Flame size={12} /> {itemNames.hinomiYagura}
-                      </button>
-                      <button onClick={() => togglePlaceType('hansho')} className={moduleBtn(placingType === 'hansho')}>
-                        <Bell size={12} /> {itemNames.hansho}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catActors}</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button onClick={() => togglePlaceType('samuraiHat')} className={moduleBtn(placingType === 'samuraiHat')}>
-                        <User size={12} /> {itemNames.samuraiHat}
-                      </button>
-                      <button onClick={() => togglePlaceType('samuraiChonmage')} className={moduleBtn(placingType === 'samuraiChonmage')}>
-                        <Swords size={12} /> {itemNames.samuraiChonmage}
-                      </button>
-                      <button onClick={() => togglePlaceType('daimyo')} className={moduleBtn(placingType === 'daimyo')}>
-                        <Crown size={12} /> {itemNames.daimyo}
-                      </button>
-                      <button onClick={() => togglePlaceType('princess')} className={moduleBtn(placingType === 'princess')}>
-                        <Flower2 size={12} /> {itemNames.princess}
-                      </button>
-                      <button onClick={() => togglePlaceType('ninja')} className={moduleBtn(placingType === 'ninja')}>
-                        <EyeOff size={12} /> {itemNames.ninja}
-                      </button>
-                      <button onClick={() => togglePlaceType('horse')} className={moduleBtn(placingType === 'horse')}>
-                        <Shield size={12} /> {itemNames.horse}
-                      </button>
-                      <button onClick={() => togglePlaceType('doshin')} className={moduleBtn(placingType === 'doshin')}>
-                        <ShieldAlert size={12} /> {itemNames.doshin}
-                      </button>
-                      <button onClick={() => togglePlaceType('okappiki')} className={moduleBtn(placingType === 'okappiki')}>
-                        <Compass size={12} /> {itemNames.okappiki}
-                      </button>
-                      <button onClick={() => togglePlaceType('kidoban')} className={moduleBtn(placingType === 'kidoban')}>
-                        <DoorOpen size={12} /> {itemNames.kidoban}
-                      </button>
-                      <button onClick={() => togglePlaceType('yomawari')} className={moduleBtn(placingType === 'yomawari')}>
-                        <Lamp size={12} /> {itemNames.yomawari}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] font-semibold text-[#8e95a2] tracking-wider">{t.palette.catProps}</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      <button onClick={() => togglePlaceType('kago')} className={moduleBtn(placingType === 'kago')}>
-                        <Archive size={12} /> {itemNames.kago}
-                      </button>
-                      <button onClick={() => togglePlaceType('hashigo')} className={moduleBtn(placingType === 'hashigo')}>
-                        <AlignJustify size={12} /> {itemNames.hashigo}
-                      </button>
-                      <button onClick={() => togglePlaceType('yakatabune')} className={moduleBtn(placingType === 'yakatabune')}>
-                        <Ship size={12} /> {itemNames.yakatabune}
-                      </button>
-                      <button onClick={() => togglePlaceType('watashibune')} className={moduleBtn(placingType === 'watashibune')}>
-                        <Sailboat size={12} /> {itemNames.watashibune}
-                      </button>
-                      <button onClick={() => togglePlaceType('chokibune')} className={moduleBtn(placingType === 'chokibune')}>
-                        <Anchor size={12} /> {itemNames.chokibune}
-                      </button>
-                      <button onClick={() => togglePlaceType('sobaYatai')} className={moduleBtn(placingType === 'sobaYatai')}>
-                        <Soup size={12} /> {itemNames.sobaYatai}
-                      </button>
-                      <button onClick={() => togglePlaceType('katsugiYatai')} className={moduleBtn(placingType === 'katsugiYatai')}>
-                        <Package size={12} /> {itemNames.katsugiYatai}
-                      </button>
-                      <button onClick={() => togglePlaceType('daihachiguruma')} className={moduleBtn(placingType === 'daihachiguruma')}>
-                        <ShoppingCart size={12} /> {itemNames.daihachiguruma}
-                      </button>
-                      <button onClick={() => togglePlaceType('furin')} className={moduleBtn(placingType === 'furin')}>
-                        <Wind size={12} /> {itemNames.furin}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+            );
+          })()}
 
           {/* ドラッグ可能なフローティング ガイドライン管理ウィンドウ（設計モード時のみ） */}
           {studioMode === 'edit' && guideWindowOpen && (
@@ -12067,74 +13088,74 @@ export default function App() {
                               </span>
                             </div>
 
-                            {(selectedObj.type === 'namakoWall' || selectedObj.type === 'bukeYashiki' || selectedObj.type === 'suiro') && (
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  disabled={isLocked}
-                                  onClick={() => {
-                                    const nextDeg = (rotDeg + 270) % 360;
-                                    const nextRot = (nextDeg * Math.PI) / 180;
-                                    dispatchHistory({
-                                      type: 'COMMIT',
-                                      next: {
-                                        ...present,
-                                        objects: objects.map((o) =>
-                                          o.id === selectedObj.id
-                                            ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
-                                            : o
-                                        ),
-                                      },
-                                    });
-                                  }}
-                                  className="px-2 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
-                                >
-                                  -90°
-                                </button>
-                                <button
-                                  disabled={isLocked}
-                                  onClick={() => {
-                                    const snappedDeg = (Math.round(rotDeg / 90) * 90) % 360;
-                                    const nextRot = (snappedDeg * Math.PI) / 180;
-                                    dispatchHistory({
-                                      type: 'COMMIT',
-                                      next: {
-                                        ...present,
-                                        objects: objects.map((o) =>
-                                          o.id === selectedObj.id
-                                            ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
-                                            : o
-                                        ),
-                                      },
-                                    });
-                                  }}
-                                  className="px-2 h-6 text-[10px] bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
-                                  title={t.inspector.snap90Title}
-                                >
-                                  {t.inspector.snap90}
-                                </button>
-                                <button
-                                  disabled={isLocked}
-                                  onClick={() => {
-                                    const nextDeg = (rotDeg + 90) % 360;
-                                    const nextRot = (nextDeg * Math.PI) / 180;
-                                    dispatchHistory({
-                                      type: 'COMMIT',
-                                      next: {
-                                        ...present,
-                                        objects: objects.map((o) =>
-                                          o.id === selectedObj.id
-                                            ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
-                                            : o
-                                        ),
-                                      },
-                                    });
-                                  }}
-                                  className="px-2 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer"
-                                >
-                                  +90°
-                                </button>
-                              </div>
-                            )}
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                disabled={isLocked}
+                                onClick={() => {
+                                  const nextDeg = (rotDeg + 270) % 360;
+                                  const nextRot = (nextDeg * Math.PI) / 180;
+                                  dispatchHistory({
+                                    type: 'COMMIT',
+                                    next: {
+                                      ...present,
+                                      objects: objects.map((o) =>
+                                        o.id === selectedObj.id
+                                          ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
+                                          : o
+                                      ),
+                                    },
+                                  });
+                                }}
+                                className="px-2 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
+                                title="-90° (Shift+R)"
+                              >
+                                -90°
+                              </button>
+                              <button
+                                disabled={isLocked}
+                                onClick={() => {
+                                  const snappedDeg = (Math.round(rotDeg / 90) * 90) % 360;
+                                  const nextRot = (snappedDeg * Math.PI) / 180;
+                                  dispatchHistory({
+                                    type: 'COMMIT',
+                                    next: {
+                                      ...present,
+                                      objects: objects.map((o) =>
+                                        o.id === selectedObj.id
+                                          ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
+                                          : o
+                                      ),
+                                    },
+                                  });
+                                }}
+                                className="px-2 h-6 text-[10px] bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
+                                title={t.inspector.snap90Title}
+                              >
+                                {t.inspector.snap90}
+                              </button>
+                              <button
+                                disabled={isLocked}
+                                onClick={() => {
+                                  const nextDeg = (rotDeg + 90) % 360;
+                                  const nextRot = (nextDeg * Math.PI) / 180;
+                                  dispatchHistory({
+                                    type: 'COMMIT',
+                                    next: {
+                                      ...present,
+                                      objects: objects.map((o) =>
+                                        o.id === selectedObj.id
+                                          ? { ...o, rotation: [o.rotation[0], nextRot, o.rotation[2]] }
+                                          : o
+                                      ),
+                                    },
+                                  });
+                                }}
+                                className="px-2 h-6 text-[10px] font-mono bg-[#1f2228] hover:bg-[#2a2e36] text-[#cfd4dc] border border-[#323742] rounded-[2px] cursor-pointer disabled:opacity-35 disabled:pointer-events-none"
+                                title="+90° (R)"
+                              >
+                                +90°
+                              </button>
+                            </div>
                           </div>
                         </div>
 
