@@ -1021,6 +1021,10 @@ export interface GardenMaterialLibrary {
   redLanternDay: THREE.MeshStandardMaterial;
   redLanternNight: THREE.MeshStandardMaterial;
   glassFurin: THREE.MeshPhysicalMaterial;
+  clothPurple: THREE.MeshStandardMaterial;
+  clothAsagi: THREE.MeshStandardMaterial;
+  hairGrey: THREE.MeshStandardMaterial;
+  ricePlant: THREE.MeshStandardMaterial;
 }
 
 let cachedLibrary: GardenMaterialLibrary | null = null;
@@ -1392,6 +1396,42 @@ export function getGardenMaterials(): GardenMaterialLibrary {
     baseHex: '#599446',
     secondaryHex: '#7bb960',
     accentHex: '#38642b',
+  });
+
+  const clothPurpleTex = createPixelTextureSet({
+    seed: 724,
+    size: 16,
+    kind: 'edoCloth',
+    baseHex: '#4a3166',
+    secondaryHex: '#634385',
+    accentHex: '#2f1d42',
+  });
+
+  const clothAsagiTex = createPixelTextureSet({
+    seed: 725,
+    size: 16,
+    kind: 'edoCloth',
+    baseHex: '#4b7388',
+    secondaryHex: '#6492aa',
+    accentHex: '#314e5e',
+  });
+
+  const hairGreyTex = createPixelTextureSet({
+    seed: 726,
+    size: 16,
+    kind: 'hairBlack',
+    baseHex: '#969aa1',
+    secondaryHex: '#b8bcc4',
+    accentHex: '#666a70',
+  });
+
+  const ricePlantTex = createPixelTextureSet({
+    seed: 727,
+    size: 32,
+    kind: 'bambooLeaf',
+    baseHex: '#639434',
+    secondaryHex: '#8ab84b',
+    accentHex: '#3f6320',
   });
 
   cachedLibrary = {
@@ -1824,6 +1864,42 @@ export function getGardenMaterials(): GardenMaterialLibrary {
       clearcoatRoughness: 0.08,
       transparent: true,
       opacity: 0.84,
+      vertexColors: true,
+    }),
+    clothPurple: new THREE.MeshStandardMaterial({
+      map: clothPurpleTex.map,
+      bumpMap: clothPurpleTex.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: clothPurpleTex.roughnessMap,
+      roughness: 0.86,
+      metalness: 0.04,
+      vertexColors: true,
+    }),
+    clothAsagi: new THREE.MeshStandardMaterial({
+      map: clothAsagiTex.map,
+      bumpMap: clothAsagiTex.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: clothAsagiTex.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.02,
+      vertexColors: true,
+    }),
+    hairGrey: new THREE.MeshStandardMaterial({
+      map: hairGreyTex.map,
+      bumpMap: hairGreyTex.bumpMap,
+      bumpScale: 0.02,
+      roughnessMap: hairGreyTex.roughnessMap,
+      roughness: 0.7,
+      metalness: 0.04,
+      vertexColors: true,
+    }),
+    ricePlant: new THREE.MeshStandardMaterial({
+      map: ricePlantTex.map,
+      bumpMap: ricePlantTex.bumpMap,
+      bumpScale: 0.036,
+      roughnessMap: ricePlantTex.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.0,
       vertexColors: true,
     }),
   };

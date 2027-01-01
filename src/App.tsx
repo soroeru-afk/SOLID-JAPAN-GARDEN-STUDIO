@@ -144,7 +144,22 @@ type ObjType =
   | 'oiran'
   | 'ojochu'
   | 'onnakamiyui'
-  | 'ojosama';
+  | 'ojosama'
+  | 'tenshukaku'
+  | 'tonosama'
+  | 'nagakamishimo'
+  | 'roju'
+  | 'bugyosho'
+  | 'obugyosama'
+  | 'kunoichi'
+  | 'tera'
+  | 'boseki'
+  | 'haka'
+  | 'tanbo'
+  | 'hatago'
+  | 'mago'
+  | 'komatsunagi'
+  | 'umatsunagiIshi';
 
 const SITE_TILE_MIN = -34;
 const SITE_TILE_MAX = 33;
@@ -291,6 +306,21 @@ const ITEM_NAMES: Record<ObjType, string> = {
   ojochu: 'お女中・腰元',
   onnakamiyui: '女髪結い',
   ojosama: 'お姫様Ⅱ・お嬢様',
+  tenshukaku: '城・天守閣',
+  tonosama: '殿様',
+  nagakamishimo: '長裃の大名',
+  roju: '老中・若年寄',
+  bugyosho: '奉行所',
+  obugyosama: '旗本（お奉行様）',
+  kunoichi: 'くノ一（女忍者）',
+  tera: '寺（本堂）',
+  boseki: '墓石',
+  haka: '墓（墓所）',
+  tanbo: '田んぼ',
+  hatago: '旅籠（はたご）',
+  mago: '馬子（駄馬引き）',
+  komatsunagi: '駒つなぎ柵',
+  umatsunagiIshi: '馬つなぎ石',
 };
 
 const VIEW_LABELS: Record<ViewMode, string> = {
@@ -339,6 +369,12 @@ const ACTOR_TYPES = new Set<ObjType>([
   'ojochu',
   'onnakamiyui',
   'ojosama',
+  'tonosama',
+  'nagakamishimo',
+  'roju',
+  'obugyosama',
+  'kunoichi',
+  'mago',
 ]);
 
 const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
@@ -364,6 +400,11 @@ const SUPPORT_SURFACE_TYPES = new Set<ObjType>([
   'chokibune',
   'shoka',
   'izakaya',
+  'tenshukaku',
+  'bugyosho',
+  'tera',
+  'tanbo',
+  'hatago',
 ]);
 
 const AUTO_CLIMB_TYPES = new Set<ObjType>([
@@ -414,9 +455,19 @@ const AUTO_CLIMB_TYPES = new Set<ObjType>([
   'ojochu',
   'onnakamiyui',
   'ojosama',
+  'tonosama',
+  'nagakamishimo',
+  'roju',
+  'obugyosama',
+  'kunoichi',
+  'mago',
+  'boseki',
+  'haka',
+  'komatsunagi',
+  'umatsunagiIshi',
 ]);
 
-const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja']);
+const ROOF_CLIMB_TYPES = new Set<ObjType>(['ninja', 'kunoichi']);
 
 const EMPTY_ID_SET = new Set<string>();
 const _camGoalPos = new THREE.Vector3();
@@ -430,14 +481,23 @@ function getDefaultMotionForType(type: ObjType, kind: MotionKind = 'none'): Obje
       ? 1.85
       : type === 'hayakago'
         ? 1.6
-        : type === 'rojinMale' || type === 'rojinFemale' || type === 'oiran'
-          ? 0.85
-          : 1.15;
+        : type === 'kunoichi'
+          ? 1.5
+          : type === 'mago'
+            ? 1.25
+            : type === 'rojinMale' ||
+                type === 'rojinFemale' ||
+                type === 'oiran' ||
+                type === 'tonosama' ||
+                type === 'nagakamishimo' ||
+                type === 'roju'
+              ? 0.85
+              : 1.15;
   return {
     kind,
     speed: defaultSpeed,
-    zoneHalfW: isHorse ? 5.5 : 3.5,
-    zoneHalfD: isHorse ? 5.5 : 3.5,
+    zoneHalfW: isHorse ? 5.5 : type === 'mago' ? 4.5 : 3.5,
+    zoneHalfD: isHorse ? 5.5 : type === 'mago' ? 4.5 : 3.5,
     waypoints: [],
     routeMode: 'pingpong',
   };
@@ -455,9 +515,18 @@ function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig |
         ? 1.85
         : type === 'hayakago'
           ? 1.6
-          : type === 'rojinMale' || type === 'rojinFemale' || type === 'oiran'
-            ? 0.85
-            : 1.15;
+          : type === 'kunoichi'
+            ? 1.5
+            : type === 'mago'
+              ? 1.25
+              : type === 'rojinMale' ||
+                  type === 'rojinFemale' ||
+                  type === 'oiran' ||
+                  type === 'tonosama' ||
+                  type === 'nagakamishimo' ||
+                  type === 'roju'
+                ? 0.85
+                : 1.15;
   const speed =
     typeof obj.speed === 'number' && Number.isFinite(obj.speed)
       ? Math.max(0.3, Math.min(4.5, obj.speed))
@@ -467,13 +536,17 @@ function sanitizeObjectMotion(raw: unknown, type: ObjType): ObjectMotionConfig |
       ? Math.max(1.0, Math.min(30.0, obj.zoneHalfW))
       : type === 'horse'
         ? 5.5
-        : 3.5;
+        : type === 'mago'
+          ? 4.5
+          : 3.5;
   const zoneHalfD =
     typeof obj.zoneHalfD === 'number' && Number.isFinite(obj.zoneHalfD)
       ? Math.max(1.0, Math.min(30.0, obj.zoneHalfD))
       : type === 'horse'
         ? 5.5
-        : 3.5;
+        : type === 'mago'
+          ? 4.5
+          : 3.5;
   const routeMode: RouteLoopMode = obj.routeMode === 'loop' ? 'loop' : 'pingpong';
   const waypoints: [number, number][] = Array.isArray(obj.waypoints)
     ? obj.waypoints
@@ -548,6 +621,10 @@ function getObstacleRadius(type: ObjType, scale: number): number {
       return 0.36 * scale;
     case 'komedawara':
       return 0.72 * scale;
+    case 'boseki':
+      return 0.62 * scale;
+    case 'umatsunagiIshi':
+      return 0.52 * scale;
     default:
       return 0;
   }
@@ -646,6 +723,114 @@ function isPointClearOfObstacles(x: number, z: number, objects: GardenObject[], 
       const along = Math.abs(dx * ux + dz * uz);
       const perp = Math.abs(dx * vx + dz * vz);
       if (along < 2.05 * s + 0.45 && perp < 1.5 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'tenshukaku') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.95 * s + 0.5 && perp < 2.75 * s + 0.5) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'bugyosho') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const localX = dx * ux + dz * uz;
+      const localZ = dx * vx + dz * vz;
+      if (Math.abs(localX) < 3.05 * s + 0.45 && localZ > -2.55 * s - 0.45 && localZ < 0.45 * s + 0.45) {
+        return false;
+      }
+      if (Math.abs(localX) >= 0.65 * s && Math.abs(localX) < 3.0 * s + 0.35 && localZ >= 0.45 * s && localZ < 2.68 * s + 0.35) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'tera') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.75 * s + 0.45 && perp < 2.25 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'hatago') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.4 * s + 0.45 && perp < 1.8 * s + 0.45) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'tanbo') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 2.3 * s + 0.35 && perp < 2.3 * s + 0.35) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'haka') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 1.05 * s + 0.35 && perp < 1.1 * s + 0.35) {
+        return false;
+      }
+      continue;
+    }
+    if (o.type === 'komatsunagi') {
+      const rotY = o.rotation[1];
+      const ux = Math.cos(rotY);
+      const uz = -Math.sin(rotY);
+      const vx = Math.sin(rotY);
+      const vz = Math.cos(rotY);
+      const dx = x - o.position[0];
+      const dz = z - o.position[2];
+      const along = Math.abs(dx * ux + dz * uz);
+      const perp = Math.abs(dx * vx + dz * vz);
+      if (along < 1.18 * s + 0.35 && perp < 0.45 * s + 0.35) {
         return false;
       }
       continue;
@@ -1195,7 +1380,7 @@ function SceneBridge({
         if (mat && !Array.isArray(mat) && 'wireframe' in mat && (mat as THREE.MeshBasicMaterial).wireframe) {
           continue;
         }
-        if (hit.point.y < 0.01 || hit.point.y > 8.0) continue;
+        if (hit.point.y < 0.01 || hit.point.y > 12.0) continue;
 
         let cur: THREE.Object3D | null = hit.object;
         let gardenId: string | undefined;
@@ -1224,7 +1409,7 @@ function SceneBridge({
       if (!preferRoof && (topHit.type === 'azumaya' || topHit.type === 'bukeYashiki') && topHit.y > 1.75) {
         const deckHit = validHits.find((h) => h.y >= 0.02 && h.y <= 1.75);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
+          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
         }
       }
 
@@ -1232,7 +1417,23 @@ function SceneBridge({
       if (!preferRoof && topHit.type === 'hinomiYagura' && topHit.y > 5.3) {
         const deckHit = validHits.find((h) => h.type === 'hinomiYagura' && h.y >= 4.2 && h.y <= 5.2);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
+          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+        }
+      }
+
+      // 天守閣は通常キャラは石垣天守台・石階段(0.02〜2.0m)に乗り、忍者・くノ一(preferRoof=true)は屋根・望楼へ登る
+      if (!preferRoof && topHit.type === 'tenshukaku' && topHit.y > 2.05) {
+        const deckHit = validHits.find((h) => h.type === 'tenshukaku' && h.y >= 0.02 && h.y <= 2.05);
+        if (deckHit) {
+          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
+        }
+      }
+
+      // 奉行所・寺・旅籠は通常キャラは縁側・お白洲・上段の間・基壇(0.02〜1.25m)に乗せ、忍者・くノ一は屋根上可
+      if (!preferRoof && (topHit.type === 'bugyosho' || topHit.type === 'tera' || topHit.type === 'hatago') && topHit.y > 1.25) {
+        const deckHit = validHits.find((h) => h.type === topHit.type && h.y >= 0.02 && h.y <= 1.25);
+        if (deckHit) {
+          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
         }
       }
 
@@ -1240,7 +1441,7 @@ function SceneBridge({
       if (topHit.type === 'bridge' && topHit.y > 0.78) {
         const plankHit = validHits.find((h) => h.type === 'bridge' && h.y >= 0.15 && h.y <= 0.78);
         if (plankHit) {
-          return Math.round(Math.max(0, Math.min(8.0, plankHit.y)) * 100) / 100;
+          return Math.round(Math.max(0, Math.min(12.0, plankHit.y)) * 100) / 100;
         }
       }
 
@@ -1248,11 +1449,11 @@ function SceneBridge({
       if (!preferRoof && topHit.type === 'yakatabune' && topHit.y > 0.65) {
         const deckHit = validHits.find((h) => h.type === 'yakatabune' && h.y >= 0.15 && h.y <= 0.65);
         if (deckHit) {
-          return Math.round(Math.max(0, Math.min(8.0, deckHit.y)) * 100) / 100;
+          return Math.round(Math.max(0, Math.min(12.0, deckHit.y)) * 100) / 100;
         }
       }
 
-      return Math.round(Math.max(0, Math.min(8.0, topHit.y)) * 100) / 100;
+      return Math.round(Math.max(0, Math.min(12.0, topHit.y)) * 100) / 100;
     };
   }, [sceneObjectsGroupRef, detectHeightRef, raycaster, originVec, downVec]);
 
@@ -1987,6 +2188,123 @@ function PlacementGhost({
             <mesh geometry={geos.ojosama.kimonoGold} material={ghostMat} />
             <mesh geometry={geos.ojosama.parasolCanopy} material={wireMat} />
             <mesh geometry={geos.ojosama.parasolFrame} material={wireMat} />
+          </>
+        );
+      case 'tenshukaku':
+        return (
+          <>
+            <mesh geometry={geos.tenshukaku.ishigaki} material={ghostMat} />
+            <mesh geometry={geos.tenshukaku.shikkuiWalls} material={ghostMat} />
+            <mesh geometry={geos.tenshukaku.kawaraRoof} material={wireMat} />
+            <mesh geometry={geos.tenshukaku.goldShachihoko} material={wireMat} />
+          </>
+        );
+      case 'tonosama':
+        return (
+          <>
+            <mesh geometry={geos.tonosama.hakamaGold} material={ghostMat} />
+            <mesh geometry={geos.tonosama.kimonoPurple} material={ghostMat} />
+            <mesh geometry={geos.tonosama.lacquer} material={wireMat} />
+          </>
+        );
+      case 'nagakamishimo':
+        return (
+          <>
+            <mesh geometry={geos.nagakamishimo.kamishimoAsagi} material={ghostMat} />
+            <mesh geometry={geos.nagakamishimo.hair} material={wireMat} />
+          </>
+        );
+      case 'roju':
+        return (
+          <>
+            <mesh geometry={geos.roju.hakamaGold} material={ghostMat} />
+            <mesh geometry={geos.roju.coatPurple} material={ghostMat} />
+            <mesh geometry={geos.roju.hairGrey} material={wireMat} />
+          </>
+        );
+      case 'bugyosho':
+        return (
+          <>
+            <mesh geometry={geos.bugyosho.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.bugyosho.gravelCourtyard} material={ghostMat} />
+            <mesh geometry={geos.bugyosho.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.bugyosho.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'obugyosama':
+        return (
+          <>
+            <mesh geometry={geos.obugyosama.kamishimoAsagi} material={ghostMat} />
+            <mesh geometry={geos.obugyosama.whiteCloth} material={wireMat} />
+          </>
+        );
+      case 'kunoichi':
+        return (
+          <>
+            <mesh geometry={geos.kunoichi.suit} material={ghostMat} />
+            <mesh geometry={geos.kunoichi.crimsonTrim} material={wireMat} />
+            <mesh geometry={geos.kunoichi.hair} material={wireMat} />
+          </>
+        );
+      case 'tera':
+        return (
+          <>
+            <mesh geometry={geos.tera.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.tera.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.tera.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'boseki':
+        return (
+          <>
+            <mesh geometry={geos.boseki.stoneMain} material={ghostMat} />
+            <mesh geometry={geos.boseki.bambooVase} material={wireMat} />
+          </>
+        );
+      case 'haka':
+        return (
+          <>
+            <mesh geometry={geos.haka.stoneCurb} material={ghostMat} />
+            <mesh geometry={geos.haka.monument} material={ghostMat} />
+            <mesh geometry={geos.haka.sotoba} material={wireMat} />
+          </>
+        );
+      case 'tanbo':
+        return (
+          <>
+            <mesh geometry={geos.tanbo.azeSoil} material={ghostMat} />
+            <mesh geometry={geos.tanbo.waterBasin} material={ghostMat} />
+            <mesh geometry={geos.tanbo.riceRows} material={wireMat} />
+          </>
+        );
+      case 'hatago':
+        return (
+          <>
+            <mesh geometry={geos.hatago.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.hatago.cedarWalls} material={ghostMat} />
+            <mesh geometry={geos.hatago.kawaraRoof} material={wireMat} />
+          </>
+        );
+      case 'mago':
+        return (
+          <>
+            <mesh geometry={geos.mago.magoCloth} material={ghostMat} />
+            <mesh geometry={geos.mago.strawGear} material={wireMat} />
+            <mesh geometry={geos.mago.horseCoat} material={ghostMat} />
+          </>
+        );
+      case 'komatsunagi':
+        return (
+          <>
+            <mesh geometry={geos.komatsunagi.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.komatsunagi.woodFrame} material={wireMat} />
+          </>
+        );
+      case 'umatsunagiIshi':
+        return (
+          <>
+            <mesh geometry={geos.umatsunagiIshi.stoneBase} material={ghostMat} />
+            <mesh geometry={geos.umatsunagiIshi.stonePillar} material={wireMat} />
           </>
         );
     }
@@ -4349,6 +4667,556 @@ function Izakaya({ position, rotation, scale, isDragging, isSelected, onPointerD
   );
 }
 
+// 67. 城・天守閣（石垣天守台・三層天守・金の鯱・夜間点灯）
+function Tenshukaku({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().tenshukaku, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.ishigaki} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiWalls} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.darkTimber} material={mats.barkDark} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.goldShachihoko} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <>
+          <pointLight
+            position={[0, 6.1, 1.35]}
+            color="#ffbe66"
+            intensity={timeOfDay === 'night' ? 2.6 : 1.1}
+            distance={10}
+            decay={2}
+          />
+          <pointLight
+            position={[0, 2.35, 2.65]}
+            color="#ffbe66"
+            intensity={timeOfDay === 'night' ? 2.2 : 1.0}
+            distance={7}
+            decay={2}
+          />
+        </>
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 4.05, 0.15]}>
+          <boxGeometry args={[6.1, 8.2, 6.0]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 68. 殿様（江戸城正装・紫直垂＋金襴袴＋冠烏帽子＋中啓扇）
+function Tonosama({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().tonosama, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.hakamaGold} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.kimonoPurple} material={mats.clothPurple} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.lacquer} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.98, 0.04]}>
+          <boxGeometry args={[0.84, 1.98, 0.78]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 69. 裃・長裃姿の大名（浅葱色肩衣＋後方引きずり長袴）
+function Nagakamishimo({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().nagakamishimo, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.kamishimoAsagi} material={mats.clothAsagi} castShadow receiveShadow />
+      <mesh geometry={geos.underKimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.lacquer} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.88, -0.32]}>
+          <boxGeometry args={[0.92, 1.78, 1.32]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 70. 老中・若年寄（紫長羽織＋金襴袴＋銀髪・白髭）
+function Roju({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().roju, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.hakamaGold} material={mats.clothGoldBrocade} castShadow receiveShadow />
+      <mesh geometry={geos.coatPurple} material={mats.clothPurple} castShadow receiveShadow />
+      <mesh geometry={geos.underKimono} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hairGrey} material={mats.hairGrey} castShadow receiveShadow />
+      <mesh geometry={geos.lacquer} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.88, 0.02]}>
+          <boxGeometry args={[0.84, 1.78, 0.78]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 71. 奉行所（お白洲・裁きの上段の間・紫幕・御用高張提灯）
+function Bugyosho({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().bugyosho, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.gravelCourtyard} material={mats.sandRaked} receiveShadow />
+      <mesh geometry={geos.strawMats} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiWalls} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.purpleCurtain} material={mats.clothPurple} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <>
+          <pointLight
+            position={[0, 1.85, -0.65]}
+            color="#ffbe66"
+            intensity={timeOfDay === 'night' ? 2.8 : 1.2}
+            distance={9}
+            decay={2}
+          />
+          <pointLight
+            position={[0, 1.95, 2.55]}
+            color="#ffbe66"
+            intensity={timeOfDay === 'night' ? 2.4 : 1.0}
+            distance={8}
+            decay={2}
+          />
+        </>
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.8, 0.05]}>
+          <boxGeometry args={[6.65, 3.65, 5.7]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 72. 旗本（お奉行様・浅葱色裃＋大小二本差し＋白扇）
+function Obugyosama({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().obugyosama, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.sandals} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.kamishimoAsagi} material={mats.clothAsagi} castShadow receiveShadow />
+      <mesh geometry={geos.kimonoIndigo} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.whiteCloth} material={mats.clothIvory} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.lacquer} material={mats.lacquerBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.88, 0.02]}>
+          <boxGeometry args={[0.84, 1.78, 0.78]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 73. くノ一（女忍者・漆黒忍び装束＋紅帯紐＋ポニーテール＋苦無）
+function Kunoichi({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().kunoichi, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.shoes} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.suit} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.crimsonTrim} material={mats.clothCrimson} castShadow receiveShadow />
+      <mesh geometry={geos.armorGuards} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.hair} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.84, -0.02]}>
+          <boxGeometry args={[0.68, 1.7, 0.64]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 74. 寺（木造寺院本堂・石基壇・向拝・紫垂れ幕・常香炉）
+function Tera({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().tera, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodDeck} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.purpleCurtain} material={mats.clothPurple} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.brass} material={mats.brass} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      {isLit && (
+        <pointLight
+          position={[0, 1.95, 1.75]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.4 : 1.0}
+          distance={9}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 2.1, 0.2]}>
+          <boxGeometry args={[6.15, 4.25, 5.65]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 75. 墓石（三段石台・竿石・竹花立・供花）
+function Boseki({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().boseki, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneMain} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.stoneDark} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.bambooVase} material={mats.bambooGreen} castShadow receiveShadow />
+      <mesh geometry={geos.flowers} material={mats.leafHighlight} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.78, 0.08]}>
+          <boxGeometry args={[1.0, 1.6, 1.15]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 76. 墓（石囲い墓所・玉砂利・墓碑・卒塔婆・墓前小灯籠）
+function Haka({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().haka, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneCurb} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.gravelBed} material={mats.sandRaked} receiveShadow />
+      <mesh geometry={geos.monument} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.stoneDark} material={mats.stoneDark} castShadow receiveShadow />
+      <mesh geometry={geos.sotoba} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.bambooVase} material={mats.bambooGreen} castShadow receiveShadow />
+      <mesh geometry={geos.flowers} material={mats.leafHighlight} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[-0.64, 0.74, 0.24]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 1.5 : 0.7}
+          distance={4}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 1.05, 0]}>
+          <boxGeometry args={[2.18, 2.15, 2.25]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 77. 田んぼ（畔道・水鏡・稲株・木製取水口）
+function Tanbo({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().tanbo, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.azeSoil} material={mats.soil} castShadow receiveShadow />
+      <mesh geometry={geos.azeGrass} material={mats.grass} castShadow receiveShadow />
+      <mesh geometry={geos.waterBasin} material={mats.waterPond} receiveShadow />
+      <mesh geometry={geos.riceRows} material={mats.ricePlant} castShadow receiveShadow />
+      <mesh geometry={geos.sluiceWood} material={mats.plank} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.3, 0]}>
+          <boxGeometry args={[4.7, 0.65, 4.7]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 78. 旅籠（街道沿いの二階建て木造宿屋・藍暖簾・高欄・夜間点灯）
+function Hatago({ position, rotation, scale, isDragging, isSelected, onPointerDown, timeOfDay, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().hatago, []);
+  const isLit = timeOfDay === 'evening' || timeOfDay === 'night';
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.cedarWalls} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.shikkuiWalls} material={mats.shikkui} castShadow receiveShadow />
+      <mesh geometry={geos.shojiLattice} material={isLit ? mats.shojiNight : mats.shojiDay} castShadow receiveShadow />
+      <mesh geometry={geos.norenIndigo} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.signPlank} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.kawaraRoof} material={mats.kawaraRoof} castShadow receiveShadow />
+      <mesh geometry={geos.lanternGlow} material={isLit ? mats.lanternGlowNight : mats.lanternGlowDay} />
+      {isLit && (
+        <pointLight
+          position={[0.74, 1.65, 1.85]}
+          color="#ffbe66"
+          intensity={timeOfDay === 'night' ? 2.6 : 1.1}
+          distance={8}
+          decay={2}
+        />
+      )}
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 2.08, -0.05]}>
+          <boxGeometry args={[5.2, 4.2, 4.0]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 79. 馬子（菅笠の馬子が荷を積んだ駄馬を手綱で牽く一体型ユニット）
+function Mago({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().mago, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.strawGear} material={mats.strawHat} castShadow receiveShadow />
+      <mesh geometry={geos.magoCloth} material={mats.clothIndigo} castShadow receiveShadow />
+      <mesh geometry={geos.leggings} material={mats.clothShinobi} castShadow receiveShadow />
+      <mesh geometry={geos.skin} material={mats.skin} castShadow receiveShadow />
+      <mesh geometry={geos.horseCoat} material={mats.horseCoat} castShadow receiveShadow />
+      <mesh geometry={geos.horseMane} material={mats.hairBlack} castShadow receiveShadow />
+      <mesh geometry={geos.saddleWood} material={mats.plank} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.crimsonTrim} material={mats.clothCrimson} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.96, 0]}>
+          <boxGeometry args={[1.18, 1.96, 3.05]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 80. 駒つなぎ柵（宿場町・茶屋・商家軒先用の木製馬つなぎ柵＆水桶）
+function Komatsunagi({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().komatsunagi, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stone} castShadow receiveShadow />
+      <mesh geometry={geos.woodFrame} material={mats.agedCedar} castShadow receiveShadow />
+      <mesh geometry={geos.ironRings} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      <mesh geometry={geos.water} material={mats.waterPond} receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.6, 0.08]}>
+          <boxGeometry args={[2.35, 1.24, 0.85]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+// 81. 馬つなぎ石（道端・神社入口の苔むした切石繋ぎ柱＋鍛鉄輪＋麻綱）
+function UmatsunagiIshi({ position, rotation, scale, isDragging, isSelected, onPointerDown, interactive }: any) {
+  const [hovered, setHovered] = useState(false);
+  const mats = useMemo(() => getGardenMaterials(), []);
+  const geos = useMemo(() => getGardenGeometries().umatsunagiIshi, []);
+
+  return (
+    <group
+      position={position}
+      rotation={rotation}
+      scale={scale}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onPointerOver={interactive ? () => setHovered(true) : undefined}
+      onPointerOut={interactive ? () => setHovered(false) : undefined}
+    >
+      <mesh geometry={geos.stoneBase} material={mats.stoneMossy} castShadow receiveShadow />
+      <mesh geometry={geos.stonePillar} material={mats.stoneLight} castShadow receiveShadow />
+      <mesh geometry={geos.ironRing} material={mats.ironDark} castShadow receiveShadow />
+      <mesh geometry={geos.rope} material={mats.ropeBlack} castShadow receiveShadow />
+      {(isDragging || (interactive && hovered) || isSelected) && (
+        <mesh position={[0, 0.54, 0.04]}>
+          <boxGeometry args={[0.82, 1.12, 0.86]} />
+          <meshBasicMaterial color={isSelected ? '#f59e0b' : '#ffffff'} wireframe transparent opacity={isSelected ? 0.9 : 0.45} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   samuraiHat: 1.93,
   samuraiChonmage: 1.85,
@@ -4377,6 +5245,12 @@ const ACTOR_HEAD_TOP_Y: Record<string, number> = {
   ojochu: 1.62,
   onnakamiyui: 1.64,
   ojosama: 2.02,
+  tonosama: 1.96,
+  nagakamishimo: 1.76,
+  roju: 1.76,
+  obugyosama: 1.76,
+  kunoichi: 1.68,
+  mago: 1.9,
 };
 
 function ActorHeadMarker({ headTopY }: { headTopY: number }) {
@@ -11336,6 +12210,21 @@ export default function App() {
                   case 'ojochu': rendered = <Ojochu {...props} />; break;
                   case 'onnakamiyui': rendered = <Onnakamiyui {...props} />; break;
                   case 'ojosama': rendered = <Ojosama {...props} />; break;
+                  case 'tenshukaku': rendered = <Tenshukaku {...props} timeOfDay={timeOfDay} />; break;
+                  case 'tonosama': rendered = <Tonosama {...props} />; break;
+                  case 'nagakamishimo': rendered = <Nagakamishimo {...props} />; break;
+                  case 'roju': rendered = <Roju {...props} />; break;
+                  case 'bugyosho': rendered = <Bugyosho {...props} timeOfDay={timeOfDay} />; break;
+                  case 'obugyosama': rendered = <Obugyosama {...props} />; break;
+                  case 'kunoichi': rendered = <Kunoichi {...props} />; break;
+                  case 'tera': rendered = <Tera {...props} timeOfDay={timeOfDay} />; break;
+                  case 'boseki': rendered = <Boseki {...props} />; break;
+                  case 'haka': rendered = <Haka {...props} timeOfDay={timeOfDay} />; break;
+                  case 'tanbo': rendered = <Tanbo {...props} />; break;
+                  case 'hatago': rendered = <Hatago {...props} timeOfDay={timeOfDay} />; break;
+                  case 'mago': rendered = <Mago {...props} />; break;
+                  case 'komatsunagi': rendered = <Komatsunagi {...props} />; break;
+                  case 'umatsunagiIshi': rendered = <UmatsunagiIshi {...props} />; break;
                   default: rendered = null;
                 }
 
@@ -11784,6 +12673,7 @@ export default function App() {
                   { type: 'bambooGrove', icon: <Sprout size={12} className="shrink-0" /> },
                   { type: 'yanagi', icon: <Trees size={12} className="shrink-0" /> },
                   { type: 'hill', icon: <Mountain size={12} className="shrink-0" /> },
+                  { type: 'tanbo', icon: <Wheat size={12} className="shrink-0" /> },
                 ],
               },
               {
@@ -11800,6 +12690,9 @@ export default function App() {
                   { type: 'shishiodoshi', icon: <Droplets size={12} className="shrink-0" /> },
                   { type: 'idobata', icon: <Disc size={12} className="shrink-0" /> },
                   { type: 'ojizo', icon: <Tent size={12} className="shrink-0" /> },
+                  { type: 'boseki', icon: <Box size={12} className="shrink-0" /> },
+                  { type: 'haka', icon: <Landmark size={12} className="shrink-0" /> },
+                  { type: 'umatsunagiIshi', icon: <Hexagon size={12} className="shrink-0" /> },
                   { type: 'goyoChochin', icon: <LampCeiling size={12} className="shrink-0" /> },
                 ],
               },
@@ -11812,7 +12705,11 @@ export default function App() {
                   { type: 'azumaya', icon: <Home size={12} className="shrink-0" /> },
                   { type: 'bambooFence', icon: <Columns3 size={12} className="shrink-0" /> },
                   { type: 'namakoWall', icon: <Landmark size={12} className="shrink-0" /> },
+                  { type: 'tenshukaku', icon: <Landmark size={12} className="shrink-0" /> },
                   { type: 'bukeYashiki', icon: <Building2 size={12} className="shrink-0" /> },
+                  { type: 'bugyosho', icon: <Gavel size={12} className="shrink-0" /> },
+                  { type: 'tera', icon: <Home size={12} className="shrink-0" /> },
+                  { type: 'hatago', icon: <Store size={12} className="shrink-0" /> },
                   { type: 'nagaya', icon: <Warehouse size={12} className="shrink-0" /> },
                   { type: 'shoka', icon: <Store size={12} className="shrink-0" /> },
                   { type: 'izakaya', icon: <Utensils size={12} className="shrink-0" /> },
@@ -11830,9 +12727,15 @@ export default function App() {
                   { type: 'samuraiChonmage', icon: <Swords size={12} className="shrink-0" /> },
                   { type: 'ronin', icon: <Swords size={12} className="shrink-0" /> },
                   { type: 'daimyo', icon: <Crown size={12} className="shrink-0" /> },
+                  { type: 'tonosama', icon: <Crown size={12} className="shrink-0" /> },
+                  { type: 'nagakamishimo', icon: <Crown size={12} className="shrink-0" /> },
+                  { type: 'roju', icon: <User size={12} className="shrink-0" /> },
+                  { type: 'obugyosama', icon: <Gavel size={12} className="shrink-0" /> },
                   { type: 'princess', icon: <Flower2 size={12} className="shrink-0" /> },
                   { type: 'ninja', icon: <EyeOff size={12} className="shrink-0" /> },
+                  { type: 'kunoichi', icon: <EyeOff size={12} className="shrink-0" /> },
                   { type: 'horse', icon: <Shield size={12} className="shrink-0" /> },
+                  { type: 'mago', icon: <Footprints size={12} className="shrink-0" /> },
                   { type: 'doshin', icon: <ShieldAlert size={12} className="shrink-0" /> },
                   { type: 'okappiki', icon: <Compass size={12} className="shrink-0" /> },
                   { type: 'kidoban', icon: <DoorOpen size={12} className="shrink-0" /> },
@@ -11867,6 +12770,7 @@ export default function App() {
                   { type: 'sobaYatai', icon: <Soup size={12} className="shrink-0" /> },
                   { type: 'katsugiYatai', icon: <Package size={12} className="shrink-0" /> },
                   { type: 'daihachiguruma', icon: <ShoppingCart size={12} className="shrink-0" /> },
+                  { type: 'komatsunagi', icon: <Columns3 size={12} className="shrink-0" /> },
                   { type: 'komedawara', icon: <Wheat size={12} className="shrink-0" /> },
                   { type: 'furin', icon: <Wind size={12} className="shrink-0" /> },
                 ],

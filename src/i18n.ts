@@ -68,7 +68,22 @@ export type ObjType =
   | 'oiran'
   | 'ojochu'
   | 'onnakamiyui'
-  | 'ojosama';
+  | 'ojosama'
+  | 'tenshukaku'
+  | 'tonosama'
+  | 'nagakamishimo'
+  | 'roju'
+  | 'bugyosho'
+  | 'obugyosama'
+  | 'kunoichi'
+  | 'tera'
+  | 'boseki'
+  | 'haka'
+  | 'tanbo'
+  | 'hatago'
+  | 'mago'
+  | 'komatsunagi'
+  | 'umatsunagiIshi';
 
 export type ViewMode = 'top' | '3d' | 'street';
 export type ShowcaseCameraMode = 'fixed' | 'orbitDrone' | 'lowDrone' | 'followActor';
@@ -155,6 +170,21 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     ojochu: 'お女中・腰元',
     onnakamiyui: '女髪結い',
     ojosama: 'お姫様Ⅱ・お嬢様',
+    tenshukaku: '城・天守閣',
+    tonosama: '殿様',
+    nagakamishimo: '長裃の大名',
+    roju: '老中・若年寄',
+    bugyosho: '奉行所',
+    obugyosama: '旗本（お奉行様）',
+    kunoichi: 'くノ一（女忍者）',
+    tera: '寺（本堂）',
+    boseki: '墓石',
+    haka: '墓（墓所）',
+    tanbo: '田んぼ',
+    hatago: '旅籠（はたご）',
+    mago: '馬子（駄馬引き）',
+    komatsunagi: '駒つなぎ柵',
+    umatsunagiIshi: '馬つなぎ石',
   },
   en: {
     tree: 'Round Tree',
@@ -223,6 +253,21 @@ export const ITEM_NAMES_I18N: Record<AppLang, Record<ObjType, string>> = {
     ojochu: 'Attendant Maiden',
     onnakamiyui: 'Hairstylist',
     ojosama: 'Princess II / Young Lady',
+    tenshukaku: 'Castle Keep',
+    tonosama: 'Feudal Lord (Tonosama)',
+    nagakamishimo: 'Daimyo in Nagakamishimo',
+    roju: 'Senior Councilor (Roju)',
+    bugyosho: 'Magistrate Court (Bugyosho)',
+    obugyosama: 'Magistrate (Obugyosama)',
+    kunoichi: 'Kunoichi (Female Ninja)',
+    tera: 'Buddhist Temple',
+    boseki: 'Gravestone',
+    haka: 'Grave Plot',
+    tanbo: 'Rice Paddy',
+    hatago: 'Post-Town Inn (Hatago)',
+    mago: 'Packhorse Driver (Mago)',
+    komatsunagi: 'Hitching Rail (Komatsunagi)',
+    umatsunagiIshi: 'Hitching Stone',
   },
 };
 
